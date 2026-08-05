@@ -156,6 +156,37 @@ paths:
         "404":
           $ref: "#/components/responses/NotFoundError"
 
+    patch:
+      operationId: wardrobe_update_item
+      summary: Manually override auto-tagged fields on a wardrobe item
+      description: |
+        Lets the user correct incorrect auto-tags (category, occasion_tags, color)
+        from the segmentation/embedding pipeline, or add metadata the pipeline
+        never infers (name, material, season). Partial update — only supplied
+        fields change.
+      tags: [wardrobe]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WardrobeItemUpdateRequest"
+      responses:
+        "200":
+          description: Updated wardrobe item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItemOut"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
     delete:
       operationId: wardrobe_delete_item
       summary: Delete a wardrobe item
@@ -473,6 +504,18 @@ components:
           type: string
           nullable: true
           description: Dominant color detected by the embedding pipeline
+        name:
+          type: string
+          nullable: true
+          description: User-provided display name for the item. Not auto-generated — set via PATCH.
+        material:
+          type: string
+          nullable: true
+          description: User-provided fabric/material description. Not auto-generated — set via PATCH.
+        season:
+          type: string
+          nullable: true
+          description: User-provided season label. Not auto-generated — set via PATCH.
         embedding_id:
           type: string
           nullable: true
@@ -487,6 +530,34 @@ components:
       properties:
         item:
           $ref: "#/components/schemas/WardrobeItemOut"
+
+    WardrobeItemUpdateRequest:
+      type: object
+      description: |
+        Partial update for manual override of a wardrobe item. All fields optional —
+        only supplied fields are changed. Used both to correct auto-tagging mistakes
+        (category, occasion_tags, color) and to add metadata the pipeline never infers
+        (name, material, season).
+      properties:
+        category:
+          $ref: "#/components/schemas/GarmentCategory"
+          nullable: true
+        occasion_tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/OccasionTag"
+        color:
+          type: string
+          nullable: true
+        name:
+          type: string
+          nullable: true
+        material:
+          type: string
+          nullable: true
+        season:
+          type: string
+          nullable: true
 
     WardrobeListResponse:
       type: object

@@ -11,6 +11,7 @@ import pytest
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 MIGRATION_PATH = Path(__file__).parent.parent / "app" / "db" / "migrations" / "001_initial.sql"
+OVERRIDES_MIGRATION_PATH = Path(__file__).parent.parent / "app" / "db" / "migrations" / "002_wardrobe_overrides.sql"
 
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL,
@@ -87,3 +88,33 @@ def test_migrations_run_clean():
             assert schema_row is not None, (
                 "neon_auth schema not found — ensure NeonDB Auth is enabled on this project"
             )
+
+
+def test_overrides_migration_file_exists():
+    assert OVERRIDES_MIGRATION_PATH.exists(), f"Migration file not found at {OVERRIDES_MIGRATION_PATH}"
+
+
+def test_overrides_migration_adds_columns():
+    """Apply 002_wardrobe_overrides.sql and verify name/material/season columns exist."""
+    base_sql = MIGRATION_PATH.read_text()
+    overrides_sql = OVERRIDES_MIGRATION_PATH.read_text()
+
+    with psycopg2.connect(DATABASE_URL) as conn:
+        with conn.cursor() as cur:
+            cur.execute(base_sql)
+            cur.execute(overrides_sql)
+        conn.commit()
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'wardrobe_items'
+                """,
+            )
+            columns = {row[0] for row in cur.fetchall()}
+
+        expected_new_cols = {"name", "material", "season"}
+        assert expected_new_cols.issubset(columns), (
+            f"Missing manual-override columns in wardrobe_items: {expected_new_cols - columns}"
+        )

@@ -19,6 +19,7 @@ from app.models.schemas import (
     OccasionTag,
     ProcessingStatus,
     WardrobeItemOut,
+    WardrobeItemUpdateRequest,
     WardrobeListResponse,
     WardrobeUploadResponse,
 )
@@ -112,6 +113,9 @@ def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, 
                                 now,
                             ),
                         )
+                        # name/material/season are manual-override-only fields (set via
+                        # PATCH); the auto-tagging pipeline never populates them, so no
+                        # value is written here — the columns default to NULL.
 
     except Exception as exc:
         logger.error("Failed to process wardrobe upload for item %s: %s", item_id, exc)
@@ -228,7 +232,8 @@ def list_items(
             cur.execute(
                 f"""
                 SELECT id, user_id, image_path, status, category,
-                       occasion_tags, color, embedding_id, created_at
+                       occasion_tags, color, name, material, season,
+                       embedding_id, created_at
                 FROM wardrobe_items
                 WHERE {where}
                 ORDER BY created_at DESC
@@ -250,11 +255,60 @@ def get_item(item_id: uuid.UUID, user: CurrentUser) -> WardrobeItemOut:
             cur.execute(
                 """
                 SELECT id, user_id, image_path, status, category,
-                       occasion_tags, color, embedding_id, created_at
+                       occasion_tags, color, name, material, season,
+                       embedding_id, created_at
                 FROM wardrobe_items
                 WHERE id = %s AND user_id = %s
                 """,
                 (str(item_id), user.id),
+            )
+            row = cur.fetchone()
+
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"error": {"code": "NOT_FOUND", "message": "Item not found"}})
+
+    return _row_to_item(row)
+
+
+@router.patch("/items/{item_id}", response_model=WardrobeItemOut)
+def update_item(item_id: uuid.UUID, payload: WardrobeItemUpdateRequest, user: CurrentUser) -> WardrobeItemOut:
+    """Manually override auto-tagged fields (or add name/material/season) on an item.
+
+    Partial update — only fields explicitly present in the request body change.
+    Used when the user disagrees with the segmentation/embedding pipeline's
+    auto-generated category/occasion_tags/color, or wants to add metadata the
+    pipeline never infers.
+    """
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "VALIDATION_ERROR", "message": "No fields provided to update"}},
+        )
+
+    set_clauses: list[str] = []
+    params: list = []
+    for field, value in updates.items():
+        set_clauses.append(f"{field} = %s")
+        if field == "category" and value is not None:
+            params.append(value.value if hasattr(value, "value") else value)
+        elif field == "occasion_tags" and value is not None:
+            params.append([t.value if hasattr(t, "value") else t for t in value])
+        else:
+            params.append(value)
+
+    with get_connection() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                f"""
+                UPDATE wardrobe_items
+                SET {", ".join(set_clauses)}
+                WHERE id = %s AND user_id = %s
+                RETURNING id, user_id, image_path, status, category,
+                          occasion_tags, color, name, material, season,
+                          embedding_id, created_at
+                """,
+                [*params, str(item_id), user.id],
             )
             row = cur.fetchone()
 
@@ -296,6 +350,9 @@ def _row_to_item(row: dict) -> WardrobeItemOut:
         category=GarmentCategory(row["category"]) if row.get("category") else None,
         occasion_tags=[OccasionTag(t) for t in (row.get("occasion_tags") or [])],
         color=row.get("color"),
+        name=row.get("name"),
+        material=row.get("material"),
+        season=row.get("season"),
         embedding_id=row.get("embedding_id"),
         created_at=row["created_at"],
     )
