@@ -1,7 +1,4 @@
-"""Wardrobe routes: upload, list, get, delete."""
-
-from __future__ import annotations
-
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -9,8 +6,9 @@ from pathlib import Path
 
 import aiofiles
 import psycopg2.extras
-from fastapi import APIRouter, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile, status
 
+from app.ai.resilience import call_with_retry
 from app.ai.stubs import segmentation_service
 from app.config import settings
 from app.db.neon import get_connection
@@ -25,25 +23,128 @@ from app.models.schemas import (
     WardrobeUploadResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/wardrobe", tags=["wardrobe"])
 
 _ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
 
 
-@router.post("/upload", response_model=WardrobeUploadResponse, status_code=status.HTTP_202_ACCEPTED)
-async def upload_item(file: UploadFile, user: CurrentUser) -> WardrobeUploadResponse:
-    """Accept an image upload and enqueue segmentation + embedding (stub in Phase 0).
+def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, image_bytes: bytes) -> None:
+    """Background task to run segmentation, store embeddings, and update item status in NeonDB/ChromaDB."""
+    try:
+        results = call_with_retry(segmentation_service.segment_and_embed, image_bytes)
+        if not results:
+            _mark_item_failed(item_id, user_id)
+            return
 
-    Phase 0: runs the stub segmentation service synchronously and stores the
-    first detected garment's tags. Phase 1 replaces this with an async job queue.
-    """
+        upload_dir = Path(image_path).parent
+
+        for idx, first in enumerate(results):
+            raw_tags = first["tags"]
+            category = GarmentCategory(raw_tags["category"]) if raw_tags.get("category") else None
+            occasion_tags = [OccasionTag(t) for t in raw_tags.get("occasion_tags", []) if t in OccasionTag._value2member_map_]
+            color = raw_tags.get("color")
+
+            if idx == 0:
+                current_item_id = str(item_id)
+                current_path = image_path
+                # Write garment crop over main image path if crop is provided
+                if first.get("crop"):
+                    with open(current_path, "wb") as f:
+                        f.write(first["crop"])
+            else:
+                child_id = uuid.uuid4()
+                current_item_id = str(child_id)
+                current_path = str(upload_dir / f"{child_id}.png")
+                if first.get("crop"):
+                    with open(current_path, "wb") as f:
+                        f.write(first["crop"])
+
+            # Store embedding in ChromaDB
+            upsert_item(
+                user_id=user_id,
+                item_id=current_item_id,
+                embedding=first["embedding"],
+                category=raw_tags.get("category", ""),
+                occasion_tags=raw_tags.get("occasion_tags", []),
+                color=raw_tags.get("color", ""),
+            )
+
+            # Update primary item or insert child item in NeonDB
+            now = datetime.now(timezone.utc)
+            with get_connection() as conn:
+                with conn.cursor() as cur:
+                    if idx == 0:
+                        cur.execute(
+                            """
+                            UPDATE wardrobe_items
+                            SET status = %s, category = %s, occasion_tags = %s, color = %s, embedding_id = %s, image_path = %s
+                            WHERE id = %s AND user_id = %s
+                            """,
+                            (
+                                ProcessingStatus.ready.value,
+                                category.value if category else None,
+                                [t.value for t in occasion_tags],
+                                color,
+                                current_item_id,
+                                current_path,
+                                str(item_id),
+                                user_id,
+                            ),
+                        )
+                    else:
+                        cur.execute(
+                            """
+                            INSERT INTO wardrobe_items
+                                (id, user_id, image_path, status, category, occasion_tags, color, embedding_id, created_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """,
+                            (
+                                current_item_id,
+                                user_id,
+                                current_path,
+                                ProcessingStatus.ready.value,
+                                category.value if category else None,
+                                [t.value for t in occasion_tags],
+                                color,
+                                current_item_id,
+                                now,
+                            ),
+                        )
+
+    except Exception as exc:
+        logger.error("Failed to process wardrobe upload for item %s: %s", item_id, exc)
+        _mark_item_failed(item_id, user_id)
+
+
+def _mark_item_failed(item_id: uuid.UUID, user_id: str) -> None:
+    """Mark item status as failed in NeonDB."""
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE wardrobe_items SET status = %s WHERE id = %s AND user_id = %s",
+                    (ProcessingStatus.failed.value, str(item_id), user_id),
+                )
+    except Exception as err:
+        logger.error("Failed to mark item %s as failed: %s", item_id, err)
+
+
+@router.post("/upload", response_model=WardrobeUploadResponse, status_code=status.HTTP_202_ACCEPTED)
+async def upload_item(
+    file: UploadFile,
+    user: CurrentUser,
+    background_tasks: BackgroundTasks,
+) -> WardrobeUploadResponse:
+    """Accept an image upload and enqueue asynchronous segmentation + embedding background task."""
     if file.content_type not in _ALLOWED_CONTENT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": {"code": "INVALID_FILE_TYPE", "message": "Only JPEG and PNG images are accepted"}},
         )
 
-    # Persist the raw image to local storage
+    # Persist raw uploaded image
     upload_dir = Path(settings.upload_dir) / user.id
     upload_dir.mkdir(parents=True, exist_ok=True)
 
@@ -56,36 +157,8 @@ async def upload_item(file: UploadFile, user: CurrentUser) -> WardrobeUploadResp
     async with aiofiles.open(image_path, "wb") as f:
         await f.write(image_bytes)
 
-    # Run stub segmentation — returns shape-correct sample data
-    results = segmentation_service.segment_and_embed(image_bytes)
-    first = results[0] if results else None
-
-    category: GarmentCategory | None = None
-    occasion_tags: list[OccasionTag] = []
-    color: str | None = None
-    embedding_id: str | None = None
-    final_status = ProcessingStatus.processing
-
-    if first:
-        raw_tags = first["tags"]
-        category = GarmentCategory(raw_tags["category"]) if raw_tags.get("category") else None
-        occasion_tags = [OccasionTag(t) for t in raw_tags.get("occasion_tags", []) if t in OccasionTag._value2member_map_]
-        color = raw_tags.get("color")
-
-        # Store embedding in ChromaDB
-        embedding_id = str(item_id)
-        upsert_item(
-            user_id=user.id,
-            item_id=str(item_id),
-            embedding=first["embedding"],
-            category=raw_tags.get("category", ""),
-            occasion_tags=raw_tags.get("occasion_tags", []),
-            color=raw_tags.get("color", ""),
-        )
-        final_status = ProcessingStatus.ready
-
-    # Persist item record to NeonDB
     now = datetime.now(timezone.utc)
+    # Insert record into NeonDB with status 'processing'
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -98,25 +171,28 @@ async def upload_item(file: UploadFile, user: CurrentUser) -> WardrobeUploadResp
                     str(item_id),
                     user.id,
                     image_path,
-                    final_status.value,
-                    category.value if category else None,
-                    [t.value for t in occasion_tags],
-                    color,
-                    embedding_id,
+                    ProcessingStatus.processing.value,
+                    None,
+                    [],
+                    None,
+                    None,
                     now,
                 ),
             )
+
+    # Dispatch background processing task
+    background_tasks.add_task(_process_wardrobe_upload, item_id, user.id, image_path, image_bytes)
 
     return WardrobeUploadResponse(
         item=WardrobeItemOut(
             id=item_id,
             user_id=user.id,
             image_path=image_path,
-            status=final_status,
-            category=category,
-            occasion_tags=occasion_tags,
-            color=color,
-            embedding_id=embedding_id,
+            status=ProcessingStatus.processing,
+            category=None,
+            occasion_tags=[],
+            color=None,
+            embedding_id=None,
             created_at=now,
         )
     )
