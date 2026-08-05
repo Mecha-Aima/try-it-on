@@ -1,0 +1,646 @@
+openapi: 3.0.3
+info:
+  title: Try-it-on API
+  description: |
+    AI-powered virtual wardrobe and outfit recommendation assistant.
+    This contract is the single source of truth for all three developer tracks.
+    Treat any change as a breaking change requiring a version bump.
+
+    ## Authentication
+    Authentication is handled by **NeonDB Auth (Stack Auth)**.
+    The frontend obtains a JWT from the Stack Auth SDK; every protected
+    request sends it as `Authorization: Bearer <token>`.
+    The backend verifies the token against NeonDB Auth's JWKS endpoint —
+    it never issues or refreshes tokens itself.
+  version: 0.1.0
+  contact:
+    name: Try-it-on Team
+
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+security:
+  - BearerAuth: []
+
+paths:
+  # ── Health ──────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      operationId: health_check
+      summary: Health check
+      security: []
+      tags: [health]
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  # ── Auth ─────────────────────────────────────────────────────────────────────
+  # Note: signup / login / token refresh are handled entirely by NeonDB Auth
+  # (Stack Auth). The frontend uses the @stackframe/stack SDK directly.
+  # This backend only exposes /auth/me to return app-level user profile data.
+
+  /auth/me:
+    get:
+      operationId: auth_me
+      summary: Get the current authenticated user's profile
+      description: |
+        Reads the user record from `neon_auth.users_sync` using the
+        Stack Auth user ID embedded in the verified JWT.
+      tags: [auth]
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserOut"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  # ── Wardrobe ─────────────────────────────────────────────────────────────────
+  /wardrobe/upload:
+    post:
+      operationId: wardrobe_upload
+      summary: Upload one or more wardrobe item images
+      description: |
+        Accepts a multipart image upload. The backend enqueues an async segmentation
+        and embedding job. Returns the created item record(s) with status=processing.
+      tags: [wardrobe]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Image file (JPEG or PNG)
+      responses:
+        "202":
+          description: Upload accepted; processing enqueued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeUploadResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /wardrobe/items:
+    get:
+      operationId: wardrobe_list_items
+      summary: List wardrobe items with optional tag filtering
+      tags: [wardrobe]
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [top, bottom, dress, shoes, accessory]
+          description: Filter by garment category
+        - name: occasion
+          in: query
+          schema:
+            type: string
+            enum: [work, casual, formal, party, sport]
+          description: Filter by occasion tag
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated list of wardrobe items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /wardrobe/items/{item_id}:
+    get:
+      operationId: wardrobe_get_item
+      summary: Get a single wardrobe item
+      tags: [wardrobe]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "200":
+          description: Wardrobe item detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WardrobeItemOut"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+    delete:
+      operationId: wardrobe_delete_item
+      summary: Delete a wardrobe item
+      tags: [wardrobe]
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      responses:
+        "204":
+          description: Item deleted
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ── Chat / Recommendation ─────────────────────────────────────────────────────
+  /chat/message:
+    post:
+      operationId: chat_send_message
+      summary: Send a styling prompt and receive an outfit recommendation
+      description: |
+        Full occasion-based recommendation flow:
+        prompt → VLM enhancement → vector search → category-aware selector → outfit response.
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageRequest"
+      responses:
+        "200":
+          description: Outfit recommendation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /chat/anchor:
+    post:
+      operationId: chat_anchor_match
+      summary: Find complementary items for an anchor wardrobe item
+      description: |
+        Item-anchored matching flow: embeds the anchor item, constrains retrieval
+        to complementary categories, and returns matches from the user's wardrobe.
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnchorMatchRequest"
+      responses:
+        "200":
+          description: Complementary item matches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnchorMatchResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ── Avatar ────────────────────────────────────────────────────────────────────
+  /avatar/upload:
+    post:
+      operationId: avatar_upload
+      summary: Upload a user avatar / person photo for try-on
+      tags: [avatar]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Person photo (JPEG or PNG)
+                label:
+                  type: string
+                  maxLength: 64
+                  description: Optional human-readable label for this avatar
+      responses:
+        "201":
+          description: Avatar uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvatarOut"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /avatar:
+    get:
+      operationId: avatar_list
+      summary: List the current user's saved avatars
+      tags: [avatar]
+      responses:
+        "200":
+          description: List of avatars
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - avatars
+                properties:
+                  avatars:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AvatarOut"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  # ── Visualize ─────────────────────────────────────────────────────────────────
+  /visualize:
+    post:
+      operationId: visualize_tryon
+      summary: Generate a try-on image for a given outfit and avatar
+      description: |
+        Sends outfit item images and the selected avatar to the CatVTON service.
+        Returns the path to the generated image. This is an async operation;
+        poll /visualize/{job_id} for the result if status=processing.
+      tags: [visualize]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisualizeRequest"
+      responses:
+        "202":
+          description: Visualization job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisualizeResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /visualize/{job_id}:
+    get:
+      operationId: visualize_get_result
+      summary: Poll the status of a visualization job
+      tags: [visualize]
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Job status and result (if complete)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisualizeResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+# ── Components ─────────────────────────────────────────────────────────────────
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ItemId:
+      name: item_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnauthorizedError:
+      description: Missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Requested resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ConflictError:
+      description: Resource already exists (e.g. duplicate email)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    # ── Common ──────────────────────────────────────────────────────────────────
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code (e.g. VALIDATION_ERROR)
+            message:
+              type: string
+              description: Human-readable error description
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+
+    # ── Auth ────────────────────────────────────────────────────────────────────
+    # Auth schemas — signup/login/refresh handled by NeonDB Auth (Stack Auth).
+    # UserOut is the only auth schema owned by this backend.
+    UserOut:
+      type: object
+      required: [id, email, created_at]
+      properties:
+        id:
+          type: string
+          description: Stack Auth user ID (e.g. "usr_abc123") — not a UUID
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    # ── Wardrobe ────────────────────────────────────────────────────────────────
+    GarmentCategory:
+      type: string
+      enum: [top, bottom, dress, shoes, accessory]
+
+    OccasionTag:
+      type: string
+      enum: [work, casual, formal, party, sport]
+
+    ProcessingStatus:
+      type: string
+      enum: [processing, ready, failed]
+
+    WardrobeItemOut:
+      type: object
+      required: [id, user_id, image_path, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        image_path:
+          type: string
+          description: Server-relative path to the stored image
+        status:
+          $ref: "#/components/schemas/ProcessingStatus"
+        category:
+          $ref: "#/components/schemas/GarmentCategory"
+          nullable: true
+        occasion_tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/OccasionTag"
+        color:
+          type: string
+          nullable: true
+          description: Dominant color detected by the embedding pipeline
+        embedding_id:
+          type: string
+          nullable: true
+          description: ID in the vector store (set once embedding is complete)
+        created_at:
+          type: string
+          format: date-time
+
+    WardrobeUploadResponse:
+      type: object
+      required: [item]
+      properties:
+        item:
+          $ref: "#/components/schemas/WardrobeItemOut"
+
+    WardrobeListResponse:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItemOut"
+        total:
+          type: integer
+          description: Total count before pagination
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    # ── Chat / Recommendation ────────────────────────────────────────────────────
+    ChatMessageRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: User's natural-language styling prompt
+
+    OutfitItem:
+      type: object
+      required: [item_id, image_path, category]
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        image_path:
+          type: string
+        category:
+          $ref: "#/components/schemas/GarmentCategory"
+
+    OutfitRecommendation:
+      type: object
+      required: [title, items]
+      properties:
+        title:
+          type: string
+          description: Human-readable outfit title (e.g. "Smart Casual for the Office")
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutfitItem"
+          minItems: 1
+          maxItems: 4
+
+    ChatMessageResponse:
+      type: object
+      required: [message_id, role, outfit]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [assistant]
+        outfit:
+          $ref: "#/components/schemas/OutfitRecommendation"
+        text:
+          type: string
+          nullable: true
+          description: Optional natural-language commentary from the VLM
+
+    AnchorMatchRequest:
+      type: object
+      required: [anchor_item_id]
+      properties:
+        anchor_item_id:
+          type: string
+          format: uuid
+          description: The wardrobe item ID to find complements for
+        query:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Optional free-text constraint (e.g. "something formal")
+
+    AnchorMatchResponse:
+      type: object
+      required: [anchor_item, matches]
+      properties:
+        anchor_item:
+          $ref: "#/components/schemas/WardrobeItemOut"
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItemOut"
+
+    # ── Avatar ──────────────────────────────────────────────────────────────────
+    AvatarOut:
+      type: object
+      required: [id, user_id, image_path, is_default, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        image_path:
+          type: string
+        label:
+          type: string
+          nullable: true
+        is_default:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    # ── Visualize ────────────────────────────────────────────────────────────────
+    VisualizeRequest:
+      type: object
+      required: [outfit_item_ids, avatar_id]
+      properties:
+        outfit_item_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+          maxItems: 4
+          description: IDs of the wardrobe items forming the outfit
+        avatar_id:
+          type: string
+          format: uuid
+          description: ID of the avatar to use for try-on
+
+    JobStatus:
+      type: string
+      enum: [processing, complete, failed]
+
+    VisualizeResponse:
+      type: object
+      required: [job_id, status]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        result_image_path:
+          type: string
+          nullable: true
+          description: Server-relative path to the generated try-on image (set when status=complete)
+        error_message:
+          type: string
+          nullable: true
+          description: Human-readable failure reason (set when status=failed)
