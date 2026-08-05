@@ -3,6 +3,7 @@ import type {
   GarmentCategory,
   OccasionTag,
   WardrobeItemOut,
+  WardrobeItemUpdateRequest,
   WardrobeListResponse,
   WardrobeUploadResponse,
 } from "../types/api";
@@ -84,6 +85,32 @@ export async function uploadWardrobeItem(file: File): Promise<WardrobeItemOut> {
 
   const data = (await response.json()) as WardrobeUploadResponse;
   return data.item;
+}
+
+export async function updateWardrobeItem(
+  itemId: string,
+  update: WardrobeItemUpdateRequest,
+): Promise<WardrobeItemOut> {
+  const response = await fetch(new URL(`/wardrobe/items/${itemId}`, API_BASE_URL), {
+    method: "PATCH",
+    headers: {
+      ...(await getAuthHeader()),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(update),
+  });
+
+  if (!response.ok) throw await parseApiError(response);
+  return response.json() as Promise<WardrobeItemOut>;
+}
+
+export async function deleteWardrobeItem(itemId: string): Promise<void> {
+  const response = await fetch(new URL(`/wardrobe/items/${itemId}`, API_BASE_URL), {
+    method: "DELETE",
+    headers: await getAuthHeader(),
+  });
+
+  if (!response.ok && response.status !== 204) throw await parseApiError(response);
 }
 
 export function wardrobeImageUrl(imagePath: string): string {

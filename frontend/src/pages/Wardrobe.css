@@ -367,6 +367,19 @@
   color: var(--wardrobe-warm);
 }
 
+.wardrobe-error {
+  color: var(--wardrobe-danger);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.wardrobe-edit-hint {
+  color: var(--wardrobe-muted, #6b6b6b);
+  font-size: 13px;
+  margin: 4px 0 12px;
+}
+
 .wardrobe-card-body {
   padding-top: 9px;
 }
