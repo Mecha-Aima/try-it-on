@@ -51,12 +51,25 @@ export interface WardrobeItemOut {
   category: GarmentCategory | null;
   occasion_tags: OccasionTag[];
   color: string | null;
+  name: string | null;
+  material: string | null;
+  season: string | null;
   embedding_id: string | null;
   created_at: string;
 }
 
 export interface WardrobeUploadResponse {
   item: WardrobeItemOut;
+}
+
+/** Partial update — only include fields the user actually changed. */
+export interface WardrobeItemUpdateRequest {
+  category?: GarmentCategory | null;
+  occasion_tags?: OccasionTag[];
+  color?: string | null;
+  name?: string | null;
+  material?: string | null;
+  season?: string | null;
 }
 
 export interface WardrobeListResponse {

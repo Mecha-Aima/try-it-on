@@ -1,121 +1,142 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { WardrobeGrid } from "../components/WardrobeGrid";
-import { type PrototypeWardrobeItem, WARDROBE } from "../prototypeData";
+import { WardrobeUploader } from "../components/WardrobeUploader";
+import { deleteWardrobeItem, listWardrobeItems, updateWardrobeItem, wardrobeImageUrl } from "../api/wardrobe";
+import type { GarmentCategory, OccasionTag, WardrobeItemOut } from "../types/api";
 import "./Wardrobe.css";
 
-type EditableCategory = PrototypeWardrobeItem["category"];
+type CategoryFilter = GarmentCategory | null | "all";
 
-const defaultWardrobe = WARDROBE.map((item) => ({ ...item, tags: [...item.tags] }));
-
-const suggestedPairingMap: Record<string, string[]> = {
-  w13: ["w21", "w17", "w8"],
-  w14: ["w1", "w18", "w9"],
-  w15: ["w13", "w17", "w8"],
-  w16: ["w19", "w3", "w9"],
-  w17: ["w15", "w13", "w8"],
-  w18: ["w14", "w1", "w9"],
-  w19: ["w1", "w18", "w3"],
-  w20: ["w13", "w17", "w8"],
-  w21: ["w14", "w18", "w9"],
-};
+const ALL_CATEGORIES: GarmentCategory[] = ["top", "bottom", "dress", "shoes", "accessory"];
+const ALL_OCCASIONS: OccasionTag[] = ["work", "casual", "formal", "party", "sport"];
 
 interface EditDraft {
   id: string;
   name: string;
-  category: EditableCategory;
+  category: GarmentCategory | "";
   color: string;
   material: string;
   season: string;
-  occasion: string;
-  tags: string;
+  occasion_tags: OccasionTag[];
 }
 
-function createDraft(item: PrototypeWardrobeItem): EditDraft {
+function createDraft(item: WardrobeItemOut): EditDraft {
   return {
     id: item.id,
-    name: item.name,
-    category: item.category,
-    color: item.color,
-    material: item.material,
-    season: item.season,
-    occasion: item.occasion,
-    tags: item.tags.join(", "),
+    name: item.name ?? "",
+    category: item.category ?? "",
+    color: item.color ?? "",
+    material: item.material ?? "",
+    season: item.season ?? "",
+    occasion_tags: [...item.occasion_tags],
   };
 }
 
 export default function Wardrobe() {
-  const [items, setItems] = useState<PrototypeWardrobeItem[]>(defaultWardrobe);
+  const [items, setItems] = useState<WardrobeItemOut[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<EditableCategory | "All">("All");
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await listWardrobeItems();
+      setItems(res.items);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Failed to load wardrobe");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
 
+  // Auto-tagging is the pipeline's job — there is no "pairing" metadata from the
+  // backend yet, so this is a lightweight client-side fallback (excludes selected item).
   const pairingItems = useMemo(() => {
     if (!selectedItem) return [];
-    const sourceIds = suggestedPairingMap[selectedItem.id] ?? items.filter((item) => item.id !== selectedItem.id).slice(0, 3).map((item) => item.id);
-    return sourceIds
-      .map((id) => items.find((item) => item.id === id))
-      .filter((item): item is PrototypeWardrobeItem => Boolean(item));
+    return items.filter((item) => item.id !== selectedItem.id).slice(0, 3);
   }, [items, selectedItem]);
 
-  const handleReset = () => {
-    setItems(defaultWardrobe);
-    setSearchQuery("");
-    setActiveCategory("All");
-    setSelectedId(null);
-    setEditingId(null);
-    setDraft(null);
+  const handleUploaded = (item: WardrobeItemOut) => {
+    setItems((current) => [item, ...current]);
   };
 
-  const handleSelect = (item: PrototypeWardrobeItem) => {
+  const handleSelect = (item: WardrobeItemOut) => {
     setSelectedId(item.id);
     setEditingId(null);
     setDraft(null);
   };
 
-  const handleEdit = (item: PrototypeWardrobeItem) => {
+  const handleEdit = (item: WardrobeItemOut) => {
     setSelectedId(item.id);
     setEditingId(item.id);
     setDraft(createDraft(item));
+    setSaveError(null);
   };
 
-  const handleDelete = (item: PrototypeWardrobeItem) => {
-    setItems((current) => current.filter((entry) => entry.id !== item.id));
-    if (selectedId === item.id) {
-      setSelectedId(null);
-      setEditingId(null);
-      setDraft(null);
+  const handleDelete = async (item: WardrobeItemOut) => {
+    try {
+      await deleteWardrobeItem(item.id);
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
+      if (selectedId === item.id) {
+        setSelectedId(null);
+        setEditingId(null);
+        setDraft(null);
+      }
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Failed to delete item");
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!draft) return;
+    setSaving(true);
+    setSaveError(null);
 
-    setItems((current) =>
-      current.map((item) =>
-        item.id === draft.id
-          ? {
-              ...item,
-              name: draft.name.trim(),
-              category: draft.category,
-              color: draft.color.trim(),
-              material: draft.material.trim(),
-              season: draft.season.trim(),
-              occasion: draft.occasion.trim(),
-              tags: draft.tags
-                .split(",")
-                .map((tag) => tag.trim())
-                .filter(Boolean),
-            }
-          : item,
-      ),
-    );
+    try {
+      const updated = await updateWardrobeItem(draft.id, {
+        name: draft.name.trim() || null,
+        category: draft.category || null,
+        color: draft.color.trim() || null,
+        material: draft.material.trim() || null,
+        season: draft.season.trim() || null,
+        occasion_tags: draft.occasion_tags,
+      });
 
-    setEditingId(null);
-    setDraft(null);
+      setItems((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setEditingId(null);
+      setDraft(null);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Failed to save changes");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleOccasion = (tag: OccasionTag) => {
+    setDraft((current) => {
+      if (!current) return current;
+      const has = current.occasion_tags.includes(tag);
+      return {
+        ...current,
+        occasion_tags: has
+          ? current.occasion_tags.filter((t) => t !== tag)
+          : [...current.occasion_tags, tag],
+      };
+    });
   };
 
   return (
@@ -125,18 +146,22 @@ export default function Wardrobe() {
           <header className="topbar wardrobe-topbar">
             <div>
               <h1>My Wardrobe</h1>
-              <p>{items.length} items · auto-tagged</p>
+              <p>{loading ? "Loading…" : `${items.length} items · auto-tagged`}</p>
             </div>
           </header>
 
           <div className="wardrobe-layout">
+            <WardrobeUploader onUploaded={handleUploaded} />
+
+            {loadError ? <p className="wardrobe-error">{loadError}</p> : null}
+
             <WardrobeGrid
               items={items}
               searchQuery={searchQuery}
               activeCategory={activeCategory}
               onSearchChange={setSearchQuery}
               onCategoryChange={setActiveCategory}
-              onReset={handleReset}
+              onReset={() => void refresh()}
               onSelect={handleSelect}
             />
           </div>
@@ -145,14 +170,21 @@ export default function Wardrobe() {
         <>
           <header className="topbar wardrobe-topbar">
             <div>
-              <h1>{selectedItem.name}</h1>
-              <p>{selectedItem.category} · Added {selectedItem.addedOn}</p>
+              <h1>{selectedItem.name ?? selectedItem.category ?? "Untitled item"}</h1>
+              <p>
+                {selectedItem.category ?? "Uncategorized"} · Added{" "}
+                {new Date(selectedItem.created_at).toLocaleDateString()}
+              </p>
             </div>
             <div className="wardrobe-detail-actions">
               <button className="btn secondary" type="button" onClick={() => handleEdit(selectedItem)}>
-                Edit
+                Edit / Override tags
               </button>
-              <button className="btn ghost wardrobe-delete-button" type="button" onClick={() => handleDelete(selectedItem)}>
+              <button
+                className="btn ghost wardrobe-delete-button"
+                type="button"
+                onClick={() => void handleDelete(selectedItem)}
+              >
                 Delete
               </button>
               <button className="btn" type="button" onClick={() => setSelectedId(null)}>
@@ -164,27 +196,30 @@ export default function Wardrobe() {
           <div className="wardrobe-detail-layout">
             <section>
               <div className="wardrobe-detail-image">
-                <img src={selectedItem.image} alt={selectedItem.name} />
+                <img
+                  src={wardrobeImageUrl(selectedItem.image_path)}
+                  alt={selectedItem.name ?? selectedItem.category ?? "Wardrobe item"}
+                />
               </div>
             </section>
 
             <section className="wardrobe-detail-info">
               <div className="wardrobe-card-tags wardrobe-detail-tags">
-                {selectedItem.tags.map((tag) => (
+                {selectedItem.occasion_tags.map((tag) => (
                   <span key={tag}>{tag}</span>
                 ))}
               </div>
 
-              <h2>{selectedItem.name}</h2>
+              <h2>{selectedItem.name ?? selectedItem.category ?? "Untitled item"}</h2>
 
               <div className="wardrobe-detail-panel">
                 {[
-                  ["Category", selectedItem.category],
-                  ["Color", selectedItem.color],
-                  ["Material", selectedItem.material],
-                  ["Season", selectedItem.season],
-                  ["Occasion", selectedItem.occasion],
-                  ["Added on", selectedItem.addedOn],
+                  ["Status", selectedItem.status],
+                  ["Category", selectedItem.category ?? "Not yet tagged"],
+                  ["Color", selectedItem.color ?? "Not yet tagged"],
+                  ["Material", selectedItem.material ?? "Not set"],
+                  ["Season", selectedItem.season ?? "Not set"],
+                  ["Added on", new Date(selectedItem.created_at).toLocaleDateString()],
                 ].map(([label, value]) => (
                   <div className="wardrobe-detail-row" key={label}>
                     <span>{label}</span>
@@ -194,14 +229,14 @@ export default function Wardrobe() {
               </div>
 
               <div className="wardrobe-pairings">
-                <p className="wardrobe-eyebrow">Pairs well with</p>
+                <p className="wardrobe-eyebrow">Other items in your closet</p>
                 <div className="wardrobe-pairings-grid">
                   {pairingItems.map((item) => (
                     <button className="wardrobe-pairing-card" key={item.id} type="button" onClick={() => handleSelect(item)}>
                       <div className="wardrobe-pairing-image">
-                        <img src={item.image} alt={item.name} />
+                        <img src={wardrobeImageUrl(item.image_path)} alt={item.name ?? item.category ?? "Wardrobe item"} />
                       </div>
-                      <span>{item.name}</span>
+                      <span>{item.name ?? item.category ?? "Untitled item"}</span>
                     </button>
                   ))}
                 </div>
@@ -216,56 +251,94 @@ export default function Wardrobe() {
           <div className="wardrobe-edit-modal">
             <div className="wardrobe-section-header">
               <div>
-                <p className="wardrobe-eyebrow">Edit item</p>
-                <h2>{draft.name}</h2>
+                <p className="wardrobe-eyebrow">Override auto-generated tags</p>
+                <h2>{draft.name || "Edit item"}</h2>
               </div>
-              <button className="wardrobe-ghost-button" type="button" onClick={() => { setEditingId(null); setDraft(null); }}>
+              <button
+                className="wardrobe-ghost-button"
+                type="button"
+                onClick={() => {
+                  setEditingId(null);
+                  setDraft(null);
+                  setSaveError(null);
+                }}
+              >
                 Cancel
               </button>
             </div>
 
+            <p className="wardrobe-edit-hint">
+              Disagree with the AI's tags? Correct them below — these become permanent overrides.
+            </p>
+
             <div className="wardrobe-edit-grid">
               <label>
                 <span>Name</span>
-                <input value={draft.name} onChange={(event) => setDraft((current) => current ? { ...current, name: event.target.value } : current)} />
+                <input
+                  value={draft.name}
+                  onChange={(event) => setDraft((current) => (current ? { ...current, name: event.target.value } : current))}
+                />
               </label>
               <label>
                 <span>Category</span>
-                <select value={draft.category} onChange={(event) => setDraft((current) => current ? { ...current, category: event.target.value as EditableCategory } : current)}>
-                  {["Top", "Bottom", "Shoes", "Accessory", "Outerwear", "Dress"].map((option) => (
-                    <option key={option} value={option}>{option}</option>
+                <select
+                  value={draft.category}
+                  onChange={(event) =>
+                    setDraft((current) => (current ? { ...current, category: event.target.value as GarmentCategory } : current))
+                  }
+                >
+                  <option value="">Unset</option>
+                  {ALL_CATEGORIES.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
                   ))}
                 </select>
               </label>
               <label>
                 <span>Color</span>
-                <input value={draft.color} onChange={(event) => setDraft((current) => current ? { ...current, color: event.target.value } : current)} />
+                <input
+                  value={draft.color}
+                  onChange={(event) => setDraft((current) => (current ? { ...current, color: event.target.value } : current))}
+                />
               </label>
               <label>
                 <span>Material</span>
-                <input value={draft.material} onChange={(event) => setDraft((current) => current ? { ...current, material: event.target.value } : current)} />
+                <input
+                  value={draft.material}
+                  onChange={(event) => setDraft((current) => (current ? { ...current, material: event.target.value } : current))}
+                />
               </label>
               <label>
                 <span>Season</span>
-                <input value={draft.season} onChange={(event) => setDraft((current) => current ? { ...current, season: event.target.value } : current)} />
-              </label>
-              <label>
-                <span>Occasion</span>
-                <input value={draft.occasion} onChange={(event) => setDraft((current) => current ? { ...current, occasion: event.target.value } : current)} />
-              </label>
-              <label>
-                <span>Added on</span>
-                <input value={selectedItem?.addedOn ?? ""} readOnly />
+                <input
+                  value={draft.season}
+                  onChange={(event) => setDraft((current) => (current ? { ...current, season: event.target.value } : current))}
+                />
               </label>
               <label className="wardrobe-edit-grid-wide">
-                <span>Tags</span>
-                <input value={draft.tags} onChange={(event) => setDraft((current) => current ? { ...current, tags: event.target.value } : current)} />
+                <span>Occasion tags</span>
+                <div className="wardrobe-chip-row">
+                  {ALL_OCCASIONS.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="wardrobe-chip"
+                      data-active={draft.occasion_tags.includes(tag)}
+                      onClick={() => toggleOccasion(tag)}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
               </label>
             </div>
 
+            {saveError ? <p className="wardrobe-error">{saveError}</p> : null}
+
             <div className="wardrobe-edit-actions">
-              <button className="btn" type="button" onClick={handleSave}>
-                Save changes
+              <button className="btn" type="button" disabled={saving} onClick={() => void handleSave()}>
+                {saving ? "Saving…" : "Save changes"}
               </button>
             </div>
           </div>

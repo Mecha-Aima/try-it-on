@@ -1,24 +1,38 @@
-import type { PrototypeWardrobeItem } from "../prototypeData";
+import type { WardrobeItemOut } from "../types/api";
+import { wardrobeImageUrl } from "../api/wardrobe";
+
+type CategoryFilter = WardrobeItemOut["category"] | "all";
 
 interface WardrobeGridProps {
-  items: PrototypeWardrobeItem[];
+  items: WardrobeItemOut[];
   searchQuery: string;
-  activeCategory: PrototypeWardrobeItem["category"] | "All";
+  activeCategory: CategoryFilter;
   onSearchChange: (value: string) => void;
-  onCategoryChange: (value: PrototypeWardrobeItem["category"] | "All") => void;
+  onCategoryChange: (value: CategoryFilter) => void;
   onReset: () => void;
-  onSelect: (item: PrototypeWardrobeItem) => void;
+  onSelect: (item: WardrobeItemOut) => void;
 }
 
-const categories: Array<{ value: PrototypeWardrobeItem["category"] | "All"; label: string }> = [
-  { value: "All", label: "All" },
-  { value: "Top", label: "Tops" },
-  { value: "Bottom", label: "Bottoms" },
-  { value: "Shoes", label: "Shoes" },
-  { value: "Accessory", label: "Accessories" },
-  { value: "Dress", label: "Dresses" },
-  { value: "Outerwear", label: "Outerwear" },
+const categories: Array<{ value: CategoryFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "top", label: "Tops" },
+  { value: "bottom", label: "Bottoms" },
+  { value: "shoes", label: "Shoes" },
+  { value: "accessory", label: "Accessories" },
+  { value: "dress", label: "Dresses" },
 ];
+
+function statusLabel(status: WardrobeItemOut["status"]): string {
+  if (status === "processing") return "Processing…";
+  if (status === "failed") return "Failed";
+  return "Ready";
+}
+
+function statusClassName(status: WardrobeItemOut["status"]): string {
+  if (status === "processing") return "wardrobe-status wardrobe-status-processing";
+  if (status === "failed") return "wardrobe-status wardrobe-status-failed";
+  return "wardrobe-status";
+}
 
 export function WardrobeGrid({
   items,
@@ -31,18 +45,12 @@ export function WardrobeGrid({
 }: WardrobeGridProps) {
   const query = searchQuery.trim().toLowerCase();
   const filteredItems = items.filter((item) => {
-    const categoryMatch = activeCategory === "All" || item.category === activeCategory;
+    const categoryMatch = activeCategory === "all" || item.category === activeCategory;
     const searchMatch =
       !query ||
-      [
-        item.name,
-        item.category,
-        item.color,
-        item.material,
-        item.season,
-        item.occasion,
-        ...item.tags,
-      ].some((value) => value.toLowerCase().includes(query));
+      [item.name, item.category, item.color, item.material, item.season, ...item.occasion_tags]
+        .filter((value): value is string => Boolean(value))
+        .some((value) => value.toLowerCase().includes(query));
 
     return categoryMatch && searchMatch;
   });
@@ -60,7 +68,7 @@ export function WardrobeGrid({
           />
         </label>
         <button className="wardrobe-ghost-button" type="button" onClick={onReset}>
-          Reset wardrobe
+          Refresh wardrobe
         </button>
       </div>
 
@@ -88,19 +96,21 @@ export function WardrobeGrid({
             <article className="wardrobe-card" key={item.id}>
               <button className="wardrobe-card-trigger" type="button" onClick={() => onSelect(item)}>
                 <div className="wardrobe-card-image">
-                  <img src={item.image} alt={item.name} />
-                  <span className="wardrobe-status">Ready</span>
+                  <img src={wardrobeImageUrl(item.image_path)} alt={item.name ?? item.category ?? "Wardrobe item"} />
+                  <span className={statusClassName(item.status)}>
+                    {statusLabel(item.status)}
+                  </span>
                 </div>
               </button>
 
               <div className="wardrobe-card-body">
-                <h3>{item.name}</h3>
-                <p>{item.category}</p>
+                <h3>{item.name ?? item.category ?? "Untitled item"}</h3>
+                <p>{item.category ?? "Uncategorized"}</p>
                 <div className="wardrobe-card-tags">
-                  {item.tags.slice(0, 2).map((tag) => (
+                  {item.occasion_tags.slice(0, 2).map((tag) => (
                     <span key={tag}>{tag}</span>
                   ))}
-                  <span>{item.color}</span>
+                  {item.color ? <span>{item.color}</span> : null}
                 </div>
               </div>
             </article>
