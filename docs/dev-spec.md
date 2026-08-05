@@ -21,9 +21,11 @@ CatVTON is selected as the primary replacement because independent comparison te
 | Capability | Model | Owner track |
 |---|---|---|
 | Segmentation | `mattmdjaga/segformer_b2_clothes` or `sayeed99/segformer_b3_clothes`[^11][^12] | CLIP/Segmentation + VLM developer |
-| Fashion embeddings + selector | `patrickjohncyh/fashion-clip`[^13][^14] | CLIP/Segmentation + VLM developer |
+| Fashion embeddings + selector | **`Marqo/marqo-fashionSigLIP`** (implemented — deviation from `patrickjohncyh/fashion-clip`[^13][^14], see note below) | CLIP/Segmentation + VLM developer |
 | VLM (prompt enhancement) | SmolVLM-Instruct (2B) or Qwen2-VL (2B/7B)[^15][^16] | CLIP/Segmentation + VLM developer |
 | Virtual try-on | CatVTON (`zhengchong/CatVTON`)[^9][^5] | Frontend + Virtualization developer |
+
+**Implementation note (Phase 1):** Developer 3 swapped the fashion-embedding model from the originally speced FashionCLIP to **Marqo-FashionSigLIP**, run locally via `open_clip` rather than a hosted HF endpoint, after observing better performance for this pipeline's retrieval quality. Because Marqo-FashionSigLIP ships a custom OpenCLIP architecture, `transformers>=5.x` cannot load its checkpoint (meta-tensor error) — `requirements.txt` pins `transformers==4.46.3` and adds `open_clip_torch`/`ftfy`/`timm` specifically for this model. This is a one-way swap already integrated in `backend/app/ai/segmentation.py::RealSegmentationService`; no further action needed for Phase 1 sign-off, but keep it in mind if Phase 2/3 selector logic assumes FashionCLIP's specific embedding space.
 
 ## 3. Team Structure & Division of Labor (3 Developers)
 
