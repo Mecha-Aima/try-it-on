@@ -43,8 +43,8 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
     enhanced = prompt_enhancer_service.enhance_prompt(body.message)
 
     # Step 2: Use a fixed stub embedding to query the vector store.
-    # Phase 1 replaces this with a real FashionCLIP text embedding call.
-    stub_query_embedding = [0.1] * 512
+    # Phase 1 replaces this with a real Marqo-FashionSigLIP text embedding call.
+    stub_query_embedding = [0.1] * 768
 
     vector_results = query_similar(
         user_id=user.id,
@@ -59,7 +59,7 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
             item_id=r["item_id"],
             image_path="",  # image_path fetched from DB below if needed
             category=r["category"],
-            embedding=[0.1] * 512,  # stub — real embedding not stored in ChromaDB metadata
+            embedding=[0.1] * 768,  # stub — real embedding not stored in ChromaDB metadata
             occasion_tags=r["occasion_tags"],
         )
         for r in vector_results
@@ -163,8 +163,8 @@ def anchor_match(body: AnchorMatchRequest, user: CurrentUser) -> AnchorMatchResp
     # Determine complementary categories to retrieve
     complementary = _complementary_categories(anchor_item.category)
 
-    # Stub query embedding — Phase 1 replaces with real FashionCLIP embedding of anchor image
-    stub_embedding = [0.1] * 512
+    # Stub query embedding — Phase 1 replaces with real Marqo-FashionSigLIP embedding of anchor image
+    stub_embedding = [0.1] * 768
 
     matches: list[WardrobeItemOut] = []
     for cat in complementary:

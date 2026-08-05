@@ -1,5 +1,7 @@
 """Application settings loaded from environment variables."""
 
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +10,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
     # NeonDB
@@ -24,5 +27,16 @@ class Settings(BaseSettings):
     # File storage (local for Phase 0)
     upload_dir: str = "./uploads"
 
+    # HuggingFace token for hosted inference API
+    hf_token: str = ""
+
 
 settings = Settings()
+
+# huggingface_hub / transformers / open_clip resolve auth tokens from the
+# process environment (or a cached OAuth token under ~/.cache/huggingface/token)
+# — never from pydantic settings directly. Export explicitly so local model
+# loads (e.g. Marqo-FashionSigLIP via open_clip) use our .env token instead of
+# silently falling back to a stale/invalid cached token.
+if settings.hf_token:
+    os.environ["HF_TOKEN"] = settings.hf_token
