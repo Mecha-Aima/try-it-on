@@ -2,7 +2,7 @@
 
 Collection: ``wardrobe_embeddings``
 Key:        user_id + item_id (compound document ID: "{user_id}::{item_id}")
-Embedding:  512-dim FashionCLIP vector
+Embedding:  768-dim Marqo-FashionSigLIP vector
 Metadata:   category, occasion_tags (comma-separated), color, item_id, user_id
 
 Usage:
@@ -19,7 +19,7 @@ from chromadb.api.models.Collection import Collection
 from app.config import settings
 
 _COLLECTION_NAME = "wardrobe_embeddings"
-_EMBEDDING_DIM = 512  # FashionCLIP ViT-B/32
+_EMBEDDING_DIM = 768  # Marqo-FashionSigLIP ViT-B-16
 
 
 def _get_client() -> chromadb.PersistentClient:
@@ -32,7 +32,7 @@ def _get_collection() -> Collection:
     client = _get_client()
     return client.get_or_create_collection(
         name=_COLLECTION_NAME,
-        metadata={"hnsw:space": "cosine"},  # cosine similarity for FashionCLIP
+        metadata={"hnsw:space": "cosine"},  # cosine similarity for Marqo-FashionSigLIP
     )
 
 
@@ -55,7 +55,7 @@ def upsert_item(
     Args:
         user_id:       UUID string of the item owner.
         item_id:       UUID string of the wardrobe item.
-        embedding:     512-dim FashionCLIP vector.
+        embedding:     768-dim Marqo-FashionSigLIP vector.
         category:      Garment category (top|bottom|dress|shoes|accessory).
         occasion_tags: List of occasion strings.
         color:         Dominant colour description.
@@ -87,7 +87,7 @@ def query_similar(
 
     Args:
         user_id:          UUID string — results are scoped to this user only.
-        query_embedding:  512-dim FashionCLIP text embedding of the search query.
+        query_embedding:  768-dim Marqo-FashionSigLIP text embedding of the search query.
         top_k:            Maximum number of results to return.
         category_filter:  If provided, restrict results to this garment category.
 

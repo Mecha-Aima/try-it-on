@@ -1,5 +1,17 @@
 # Changelog
 
+## [Phase 1] - Segmentation & FashionCLIP Embedding (Developer 3) — Complete
+
+### Added
+- **SegFormer Clothes Segmentation**: Implemented `RealSegmentationService` integrating `mattmdjaga/segformer_b2_clothes`. Decodes binary masks to isolate garment crops on white canvases with bounding-box padding.
+- **Noise Filtering & Artifact Elimination**: Implemented confidence score thresholding (`score >= 0.35`), bounding-box area filtering (`area_ratio >= 0.015`), single-item photo protection (filtering noise fragments $< 5\%$ area), and category consolidation to eliminate button, shadow, and background speck crops.
+- **FashionCLIP Visual Feature Embedding**: Integrated `patrickjohncyh/fashion-clip` for generating unit-normalized 512-dimensional visual feature vectors directly from raw crop images.
+- **Auto-Tagging & Color Extraction**: Built dominant RGB color extraction (excluding white canvas background) and category/color rule engines to infer occasion tags (`work`, `casual`, `formal`, `party`, `sport`) matching the OpenAPI contract.
+- **AI Testing Studio (`/test-ai`)**: Added `/test-ai` interactive manual testing page and `/api/test-ai/process` endpoint displaying crop thumbnails, auto-tags, FashionCLIP embedding previews, and pairwise cosine similarity comparison tables.
+- **Direct Single-Item Mode**: Added `bypass_segformer` mode toggle on `/test-ai` to evaluate raw FashionCLIP embeddings directly on single-item product photos without SegFormer auto-cropping.
+
+---
+
 ## [Phase 0] - Scaffolding & Foundations — Complete
 
 ### Added

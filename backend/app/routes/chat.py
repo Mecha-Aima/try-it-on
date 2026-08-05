@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 import psycopg2.extras
 from fastapi import APIRouter, HTTPException, status
 
+from app.ai.interfaces import OutfitCandidate
+from app.ai.resilience import call_with_retry
 from app.ai.stubs import (
     outfit_selector_service,
     prompt_enhancer_service,
@@ -34,17 +36,17 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 @router.post("/message", response_model=ChatMessageResponse)
 def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResponse:
-    """Occasion-based recommendation flow (Phase 0 uses stubs throughout).
+    """Occasion-based recommendation flow with retry resilience and category-aware selection.
 
-    Flow: prompt → enhance_prompt (stub) → stub query_embedding →
-          query_similar → select_outfit (stub) → outfit response.
+    Flow: prompt → enhance_prompt (stub/vlm) → vector query →
+          query_similar → select_outfit (stub/selector) → outfit response.
     """
-    # Step 1: Enhance the user's prompt (stub: keyword extraction)
-    enhanced = prompt_enhancer_service.enhance_prompt(body.message)
+    # Step 1: Enhance prompt using resilience retry helper
+    enhanced = call_with_retry(prompt_enhancer_service.enhance_prompt, body.message)
 
     # Step 2: Use a fixed stub embedding to query the vector store.
-    # Phase 1 replaces this with a real FashionCLIP text embedding call.
-    stub_query_embedding = [0.1] * 512
+    # Phase 1 replaces this with a real Marqo-FashionSigLIP text embedding call.
+    stub_query_embedding = [0.1] * 768
 
     vector_results = query_similar(
         user_id=user.id,
@@ -53,20 +55,19 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
     )
 
     # Step 3: Build OutfitCandidate dicts from vector results
-    from app.ai.interfaces import OutfitCandidate
     candidates: list[OutfitCandidate] = [
         OutfitCandidate(
             item_id=r["item_id"],
-            image_path="",  # image_path fetched from DB below if needed
+            image_path="",
             category=r["category"],
-            embedding=[0.1] * 512,  # stub — real embedding not stored in ChromaDB metadata
-            occasion_tags=r["occasion_tags"],
+            embedding=[0.1] * 768,  # stub — real embedding not stored in ChromaDB metadata
+            occasion_tags=r.get("occasion_tags", []),
         )
         for r in vector_results
     ]
 
-    # Step 4: Category-aware outfit selection (stub respects slot rules)
-    selected = outfit_selector_service.select_outfit(candidates, stub_query_embedding)
+    # Step 4: Category-aware outfit selection with retry resilience
+    selected = call_with_retry(outfit_selector_service.select_outfit, candidates, stub_query_embedding)
 
     # Step 5: If no wardrobe items are available yet, return a stub outfit
     outfit_items: list[OutfitItem] = []
@@ -76,7 +77,7 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
         with get_connection() as conn:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute(
-                    "SELECT id, image_path, category FROM wardrobe_items WHERE id = ANY(%s) AND user_id = %s",
+                    "SELECT id, image_path, category FROM wardrobe_items WHERE id::text = ANY(%s) AND user_id = %s",
                     (selected_ids, user.id),
                 )
                 db_rows = {str(r["id"]): r for r in cur.fetchall()}
@@ -163,8 +164,8 @@ def anchor_match(body: AnchorMatchRequest, user: CurrentUser) -> AnchorMatchResp
     # Determine complementary categories to retrieve
     complementary = _complementary_categories(anchor_item.category)
 
-    # Stub query embedding — Phase 1 replaces with real FashionCLIP embedding of anchor image
-    stub_embedding = [0.1] * 512
+    # Stub query embedding — Phase 1 replaces with real Marqo-FashionSigLIP embedding of anchor image
+    stub_embedding = [0.1] * 768
 
     matches: list[WardrobeItemOut] = []
     for cat in complementary:
@@ -179,7 +180,7 @@ def anchor_match(body: AnchorMatchRequest, user: CurrentUser) -> AnchorMatchResp
             with get_connection() as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
-                        "SELECT id, user_id, image_path, status, category, occasion_tags, color, embedding_id, created_at FROM wardrobe_items WHERE id = ANY(%s) AND user_id = %s",
+                        "SELECT id, user_id, image_path, status, category, occasion_tags, color, embedding_id, created_at FROM wardrobe_items WHERE id::text = ANY(%s) AND user_id = %s",
                         (item_ids, user.id),
                     )
                     for row in cur.fetchall():
