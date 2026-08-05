@@ -95,6 +95,9 @@ class WardrobeItemOut(BaseModel):
     category: Optional[GarmentCategory] = None
     occasion_tags: list[OccasionTag] = Field(default_factory=list)
     color: Optional[str] = None
+    name: Optional[str] = None
+    material: Optional[str] = None
+    season: Optional[str] = None
     embedding_id: Optional[str] = None
     created_at: datetime
 
@@ -108,6 +111,17 @@ class WardrobeListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class WardrobeItemUpdateRequest(BaseModel):
+    """Partial manual-override update. Only supplied fields are changed."""
+
+    category: Optional[GarmentCategory] = None
+    occasion_tags: Optional[list[OccasionTag]] = None
+    color: Optional[str] = Field(default=None, max_length=50)
+    name: Optional[str] = Field(default=None, max_length=120)
+    material: Optional[str] = Field(default=None, max_length=60)
+    season: Optional[str] = Field(default=None, max_length=30)
 
 
 # ── Chat / Recommendation ──────────────────────────────────────────────────────
