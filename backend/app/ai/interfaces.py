@@ -39,7 +39,7 @@ class SegmentAndEmbedResult(TypedDict):
     """JPEG/PNG bytes of the isolated garment crop."""
 
     embedding: list[float]
-    """FashionCLIP image embedding vector (512 dimensions)."""
+    """Marqo-FashionSigLIP image embedding vector (768 dimensions)."""
 
     tags: GarmentTags
     """Auto-inferred garment metadata."""
@@ -58,7 +58,7 @@ class OutfitCandidate(TypedDict):
     """Garment category: top | bottom | dress | shoes | accessory."""
 
     embedding: list[float]
-    """FashionCLIP image embedding vector (512 dimensions)."""
+    """Marqo-FashionSigLIP image embedding vector (768 dimensions)."""
 
     occasion_tags: list[str]
     """Occasion tags stored at upload time."""

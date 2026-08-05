@@ -19,6 +19,18 @@ chromadb>=1.0.0,<2.0.0
 # File uploads
 python-multipart==0.0.12
 aiofiles==24.1.0
+pillow>=10.0.0
+huggingface_hub>=0.20.0
+
+# Local Marqo-FashionSigLIP embedding model (Developer 3's swap from FashionCLIP)
+# — served via open_clip, the model's own documented local-inference path.
+# transformers>=5.x cannot load this checkpoint's custom architecture (meta-tensor
+# error on weight load); pin a known-compatible 4.x release.
+transformers==4.46.3
+torch>=2.0.0
+open_clip_torch>=2.24.0
+ftfy>=6.0.0
+timm>=1.0.0
 
 # Testing
 pytest==8.3.3

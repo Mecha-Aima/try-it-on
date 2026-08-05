@@ -54,7 +54,7 @@ def _make_stub_png(width: int = 1, height: int = 1) -> bytes:
 
 
 _STUB_PNG: bytes = _make_stub_png()
-_STUB_EMBEDDING_DIM: int = 512  # FashionCLIP ViT-B/32 output dimension
+_STUB_EMBEDDING_DIM: int = 768  # Marqo-FashionSigLIP ViT-B-16 output dimension
 
 
 def _stub_embedding(seed: float = 0.1) -> list[float]:
@@ -229,9 +229,11 @@ class StubTryOnService:
         return _STUB_PNG
 
 
+from app.ai.segmentation import RealSegmentationService
+
 # ── Module-level singleton instances (import these in orchestration code) ────────
 
-segmentation_service: SegmentationService = StubSegmentationService()
+segmentation_service: SegmentationService = RealSegmentationService()
 outfit_selector_service: OutfitSelectorService = StubOutfitSelectorService()
 prompt_enhancer_service: PromptEnhancerService = StubPromptEnhancerService()
 tryon_service: TryOnService = StubTryOnService()
