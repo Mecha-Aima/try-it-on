@@ -7,6 +7,7 @@ import Chat from "./pages/Chat";
 import Visualize from "./pages/Visualize";
 import Profile from "./pages/Profile";
 import Auth from "./pages/Auth";
+import Saved from "./pages/Saved";
 
 export default function App() {
   return (
@@ -20,15 +21,20 @@ export default function App() {
           path="/*"
           element={
             <ProtectedRoute>
-              <BottomNav />
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/wardrobe" element={<Wardrobe />} />
-                <Route path="/chat" element={<Chat />} />
-                <Route path="/visualize" element={<Visualize />} />
-                <Route path="/profile" element={<Profile />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <div className="app-shell">
+                <BottomNav />
+                <div className="app-main">
+                  <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/wardrobe" element={<Wardrobe />} />
+                    <Route path="/chat" element={<Chat />} />
+                    <Route path="/visualize" element={<Visualize />} />
+                    <Route path="/saved" element={<Saved />} />
+                    <Route path="/profile" element={<Profile />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </div>
+              </div>
             </ProtectedRoute>
           }
         />
