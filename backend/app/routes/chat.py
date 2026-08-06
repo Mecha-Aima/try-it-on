@@ -1,13 +1,19 @@
-"""Chat routes: occasion-based recommendation and item-anchored matching."""
+"""Chat routes: occasion-based recommendation and item-anchored matching.
+
+Orchestration only — every AI capability is reached through the Protocol
+singletons in app.ai.stubs (the DI swap point), never called directly.
+"""
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
 import psycopg2.extras
 from fastapi import APIRouter, HTTPException, status
 
+from app.ai.embeddings import embed_text
 from app.ai.interfaces import OutfitCandidate
 from app.ai.resilience import call_with_retry
 from app.ai.stubs import (
@@ -15,7 +21,7 @@ from app.ai.stubs import (
     prompt_enhancer_service,
 )
 from app.db.neon import get_connection
-from app.db.vector import query_similar
+from app.db.vector import get_embeddings_by_ids, query_similar
 from app.dependencies import CurrentUser
 from app.models.schemas import (
     AnchorMatchRequest,
@@ -23,111 +29,120 @@ from app.models.schemas import (
     ChatMessageRequest,
     ChatMessageResponse,
     GarmentCategory,
-    OccasionTag,
     OutfitItem,
     OutfitRecommendation,
-    ProcessingStatus,
     WardrobeItemOut,
 )
 from app.routes.wardrobe import _row_to_item
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+_NO_MATCH_TEXT = (
+    "I couldn't find enough matching items in your wardrobe for that request. "
+    "Try uploading a few more pieces, or rephrase with a different occasion."
+)
 
 
 @router.post("/message", response_model=ChatMessageResponse)
 def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResponse:
-    """Occasion-based recommendation flow with retry resilience and category-aware selection.
+    """Occasion-based recommendation flow.
 
-    Flow: prompt → enhance_prompt (stub/vlm) → vector query →
-          query_similar → select_outfit (stub/selector) → outfit response.
+    Pipeline: user prompt → VLM enhance_prompt (retry-wrapped) → Marqo-FashionSigLIP
+    text embedding → ChromaDB similarity search → category-aware selector →
+    outfit response. Returns a no-match text response (outfit=None) when the
+    wardrobe has no usable items.
     """
-    # Step 1: Enhance prompt using resilience retry helper
+    # Step 1: VLM prompt enhancement (retries, then stub fallback inside the service)
     enhanced = call_with_retry(prompt_enhancer_service.enhance_prompt, body.message)
 
-    # Step 2: Use a fixed stub embedding to query the vector store.
-    # Phase 1 replaces this with a real Marqo-FashionSigLIP text embedding call.
-    stub_query_embedding = [0.1] * 768
+    # Step 2: Embed the enhanced query in the same space as wardrobe images
+    try:
+        query_embedding = call_with_retry(embed_text, enhanced["search_query"])
+    except Exception as exc:
+        logger.error("Text embedding failed for chat message: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": {"code": "AI_SERVICE_UNAVAILABLE",
+                              "message": "The styling service is temporarily unavailable. Please try again."}},
+        )
 
+    # Step 3: Vector similarity search over the user's wardrobe
     vector_results = query_similar(
         user_id=user.id,
-        query_embedding=stub_query_embedding,
+        query_embedding=query_embedding,
         top_k=20,
     )
 
-    # Step 3: Build OutfitCandidate dicts from vector results
+    # Step 4: Category-aware outfit selection (retry-wrapped)
     candidates: list[OutfitCandidate] = [
         OutfitCandidate(
             item_id=r["item_id"],
             image_path="",
             category=r["category"],
-            embedding=[0.1] * 768,  # stub — real embedding not stored in ChromaDB metadata
+            embedding=[],
             occasion_tags=r.get("occasion_tags", []),
+            similarity=r.get("similarity", 0.0),
         )
         for r in vector_results
     ]
-
-    # Step 4: Category-aware outfit selection with retry resilience
-    selected = call_with_retry(outfit_selector_service.select_outfit, candidates, stub_query_embedding)
-
-    # Step 5: If no wardrobe items are available yet, return a stub outfit
-    outfit_items: list[OutfitItem] = []
-    if selected:
-        # Fetch image_paths from DB for selected item IDs
-        selected_ids = [s["item_id"] for s in selected]
-        with get_connection() as conn:
-            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute(
-                    "SELECT id, image_path, category FROM wardrobe_items WHERE id::text = ANY(%s) AND user_id = %s",
-                    (selected_ids, user.id),
-                )
-                db_rows = {str(r["id"]): r for r in cur.fetchall()}
-
-        for candidate in selected:
-            db_row = db_rows.get(candidate["item_id"])
-            if db_row:
-                outfit_items.append(
-                    OutfitItem(
-                        item_id=uuid.UUID(candidate["item_id"]),
-                        image_path=db_row["image_path"],
-                        category=GarmentCategory(candidate["category"]),
-                    )
-                )
-
-    # Stub outfit if wardrobe is empty (allows Frontend to build UI without data)
-    if not outfit_items:
-        outfit_items = [
-            OutfitItem(
-                item_id=uuid.uuid4(),
-                image_path="/uploads/stub/top.png",
-                category=GarmentCategory.top,
-            ),
-            OutfitItem(
-                item_id=uuid.uuid4(),
-                image_path="/uploads/stub/bottom.png",
-                category=GarmentCategory.bottom,
-            ),
-        ]
+    selected = call_with_retry(
+        outfit_selector_service.select_outfit, candidates, query_embedding
+    )
 
     message_id = uuid.uuid4()
-    occasion = enhanced["constraints"].get("occasions", ["casual"])[0]
+    now = datetime.now(timezone.utc)
 
+    # Step 5a: No-match path — persist the exchange, return text-only response
+    if not selected:
+        _persist_exchange(user.id, body.message, message_id, _NO_MATCH_TEXT, None, now)
+        return ChatMessageResponse(
+            message_id=message_id,
+            role="assistant",
+            outfit=None,
+            text=_NO_MATCH_TEXT,
+        )
+
+    # Step 5b: Resolve image paths for selected items from Postgres
+    selected_ids = [s["item_id"] for s in selected]
+    with get_connection() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                "SELECT id, image_path, category FROM wardrobe_items "
+                "WHERE id::text = ANY(%s) AND user_id = %s",
+                (selected_ids, user.id),
+            )
+            db_rows = {str(r["id"]): r for r in cur.fetchall()}
+
+    outfit_items: list[OutfitItem] = []
+    for candidate in selected:
+        db_row = db_rows.get(candidate["item_id"])
+        if db_row:
+            outfit_items.append(
+                OutfitItem(
+                    item_id=uuid.UUID(candidate["item_id"]),
+                    image_path=db_row["image_path"],
+                    category=GarmentCategory(candidate["category"]),
+                )
+            )
+
+    if not outfit_items:
+        _persist_exchange(user.id, body.message, message_id, _NO_MATCH_TEXT, None, now)
+        return ChatMessageResponse(
+            message_id=message_id,
+            role="assistant",
+            outfit=None,
+            text=_NO_MATCH_TEXT,
+        )
+
+    occasion = enhanced["constraints"].get("occasions", ["casual"])[0]
     outfit = OutfitRecommendation(
         title=_outfit_title(occasion, enhanced["intent"]),
         items=outfit_items,
     )
 
-    # Persist both sides of the exchange to chat_messages
-    now = datetime.now(timezone.utc)
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO chat_messages (id, user_id, role, content, created_at) VALUES (%s, %s, %s, %s, %s)",
-                (str(uuid.uuid4()), user.id, "user", body.message, now),
-            )
-            cur.execute(
-                "INSERT INTO chat_messages (id, user_id, role, content, outfit_json, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                (str(message_id), user.id, "assistant", outfit.title, outfit.model_dump_json(), now),
-            )
+    _persist_exchange(user.id, body.message, message_id, outfit.title, outfit, now)
 
     return ChatMessageResponse(
         message_id=message_id,
@@ -138,14 +153,19 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
 
 @router.post("/anchor", response_model=AnchorMatchResponse)
 def anchor_match(body: AnchorMatchRequest, user: CurrentUser) -> AnchorMatchResponse:
-    """Item-anchored matching: find complementary wardrobe items for an anchor piece."""
+    """Item-anchored matching: find complementary wardrobe items for an anchor piece.
+
+    The anchor item's stored image embedding is the retrieval query; search is
+    constrained to complementary categories (top↔bottom/shoes/accessory, etc.).
+    """
     # Fetch the anchor item
     with get_connection() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 """
                 SELECT id, user_id, image_path, status, category,
-                       occasion_tags, color, embedding_id, created_at
+                       occasion_tags, color, name, material, season,
+                       embedding_id, created_at
                 FROM wardrobe_items
                 WHERE id = %s AND user_id = %s
                 """,
@@ -161,32 +181,75 @@ def anchor_match(body: AnchorMatchRequest, user: CurrentUser) -> AnchorMatchResp
 
     anchor_item = _row_to_item(anchor_row)
 
-    # Determine complementary categories to retrieve
-    complementary = _complementary_categories(anchor_item.category)
-
-    # Stub query embedding — Phase 1 replaces with real Marqo-FashionSigLIP embedding of anchor image
-    stub_embedding = [0.1] * 768
+    # The anchor's stored image embedding drives retrieval — no new model call
+    anchor_embeddings = get_embeddings_by_ids(
+        user_id=user.id, item_ids=[str(body.anchor_item_id)]
+    )
+    anchor_embedding = anchor_embeddings.get(str(body.anchor_item_id))
 
     matches: list[WardrobeItemOut] = []
-    for cat in complementary:
-        results = query_similar(
-            user_id=user.id,
-            query_embedding=stub_embedding,
-            top_k=3,
-            category_filter=cat.value,
-        )
-        if results:
-            item_ids = [r["item_id"] for r in results]
+    if anchor_embedding is not None:
+        # If the user added a free-text constraint, blend it in via text embedding
+        query_embedding = anchor_embedding
+        if body.query:
+            try:
+                query_embedding = call_with_retry(embed_text, body.query)
+            except Exception as exc:
+                logger.warning("Anchor query embedding failed, using anchor embedding: %s", exc)
+
+        anchor_id_str = str(body.anchor_item_id)
+        for category in _complementary_categories(anchor_item.category):
+            results = query_similar(
+                user_id=user.id,
+                query_embedding=query_embedding,
+                top_k=3,
+                category_filter=category.value,
+            )
+            item_ids = [r["item_id"] for r in results if r["item_id"] != anchor_id_str]
+            if not item_ids:
+                continue
             with get_connection() as conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute(
-                        "SELECT id, user_id, image_path, status, category, occasion_tags, color, embedding_id, created_at FROM wardrobe_items WHERE id::text = ANY(%s) AND user_id = %s",
+                        "SELECT id, user_id, image_path, status, category, occasion_tags, "
+                        "color, name, material, season, embedding_id, created_at "
+                        "FROM wardrobe_items WHERE id::text = ANY(%s) AND user_id = %s",
                         (item_ids, user.id),
                     )
                     for row in cur.fetchall():
                         matches.append(_row_to_item(row))
 
     return AnchorMatchResponse(anchor_item=anchor_item, matches=matches)
+
+
+def _persist_exchange(
+    user_id: str,
+    user_message: str,
+    assistant_message_id: uuid.UUID,
+    assistant_content: str,
+    outfit: OutfitRecommendation | None,
+    now: datetime,
+) -> None:
+    """Write both sides of a chat exchange to the chat_messages table."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO chat_messages (id, user_id, role, content, created_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (str(uuid.uuid4()), user_id, "user", user_message, now),
+            )
+            cur.execute(
+                "INSERT INTO chat_messages (id, user_id, role, content, outfit_json, created_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    str(assistant_message_id),
+                    user_id,
+                    "assistant",
+                    assistant_content,
+                    outfit.model_dump_json() if outfit else None,
+                    now,
+                ),
+            )
 
 
 def _complementary_categories(category: GarmentCategory | None) -> list[GarmentCategory]:

@@ -1,187 +1,117 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CHAT_HISTORY, WARDROBE } from "../prototypeData";
+import { anchorMatch, sendChatMessage } from "../api/chat";
+import { listWardrobeItems, wardrobeImageUrl } from "../api/wardrobe";
+import type { OutfitItem, WardrobeItemOut } from "../types/api";
 
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   timestamp: string;
-  summary?: boolean;
-  outfitCard?: {
+  outfit?: {
     title: string;
-    match: number;
-    itemIds: string[];
-  };
+    items: OutfitItem[];
+  } | null;
 }
 
-const initialMessages: ChatMessage[] = [
-  {
-    id: "m1",
-    role: "user",
-    text: "What should I wear to my presentation today?",
-    timestamp: "5 min ago",
-  },
-  {
-    id: "m2",
-    role: "assistant",
-    text: "For your presentation, I recommend a clean and professional look that makes you feel confident.",
-    timestamp: "5 min ago",
-    outfitCard: { title: "Smart Business Casual", match: 94, itemIds: ["w1", "w4", "w6", "w9"] },
-  },
-  {
-    id: "m3",
-    role: "user",
-    text: "Can you suggest something more casual?",
-    timestamp: "Just now",
-  },
-  {
-    id: "m4",
-    role: "assistant",
-    text: "This combination is professional, comfortable, and perfect for making a great impression.",
-    timestamp: "Just now",
-    summary: true,
-  },
-];
-
-const chatPresets: Record<string, { title: string; time: string; messages: ChatMessage[] }> = {
-  c1: {
-    title: "Office outfit ideas",
-    time: "5 min ago",
-    messages: initialMessages,
-  },
-  c2: {
-    title: "Summer party outfit",
-    time: "Yesterday",
-    messages: [
-      {
-        id: "c2m1",
-        role: "user",
-        text: "I need a summer party look that feels relaxed but still polished.",
-        timestamp: "Yesterday",
-      },
-      {
-        id: "c2m2",
-        role: "assistant",
-        text: "Try a breezy combination with light layers and clean footwear from your wardrobe.",
-        timestamp: "Yesterday",
-        outfitCard: { title: "Summer Party", match: 91, itemIds: ["w15", "w14", "w17"] },
-      },
-    ],
-  },
-  c3: {
-    title: "University casual look",
-    time: "2 days ago",
-    messages: [
-      {
-        id: "c3m1",
-        role: "user",
-        text: "Give me a comfortable university outfit.",
-        timestamp: "2 days ago",
-      },
-      {
-        id: "c3m2",
-        role: "assistant",
-        text: "A simple tee, jeans, and sneakers will keep things easy and put together.",
-        timestamp: "2 days ago",
-        outfitCard: { title: "Campus Casual", match: 89, itemIds: ["w21", "w13", "w17"] },
-      },
-    ],
-  },
-  c4: {
-    title: "Party night out",
-    time: "3 days ago",
-    messages: [
-      {
-        id: "c4m1",
-        role: "user",
-        text: "I want something sharper for a night out.",
-        timestamp: "3 days ago",
-      },
-      {
-        id: "c4m2",
-        role: "assistant",
-        text: "A darker palette with structured pieces will give you a stronger evening look.",
-        timestamp: "3 days ago",
-        outfitCard: { title: "Night Out", match: 90, itemIds: ["w3", "w19", "w16"] },
-      },
-    ],
-  },
-  c5: {
-    title: "Travel outfit",
-    time: "1 week ago",
-    messages: [
-      {
-        id: "c5m1",
-        role: "user",
-        text: "Can you suggest a travel outfit that still looks neat?",
-        timestamp: "1 week ago",
-      },
-      {
-        id: "c5m2",
-        role: "assistant",
-        text: "Go for a soft top, comfortable bottoms, and easy sneakers for movement.",
-        timestamp: "1 week ago",
-        outfitCard: { title: "Travel Day", match: 87, itemIds: ["w15", "w13", "w17"] },
-      },
-    ],
-  },
-};
-
 export default function Chat() {
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
-  const [typing, setTyping] = useState(false);
-  const [activeChat, setActiveChat] = useState("c1");
-  const [isNewChat, setIsNewChat] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Anchor (item-anchored matching) state
+  const [anchorItem, setAnchorItem] = useState<WardrobeItemOut | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerItems, setPickerItems] = useState<WardrobeItemOut[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, typing]);
+  }, [messages, sending]);
 
-  useEffect(() => {
-    if (activeChat in chatPresets) {
-      setMessages(chatPresets[activeChat].messages);
-      setIsNewChat(false);
+  const openPicker = async () => {
+    setPickerOpen(true);
+    if (pickerItems.length > 0) return;
+    setPickerLoading(true);
+    try {
+      const data = await listWardrobeItems({ limit: 100 });
+      setPickerItems(data.items.filter((item) => item.status === "ready"));
+    } catch {
+      setError("Couldn't load your wardrobe items. Please try again.");
+    } finally {
+      setPickerLoading(false);
     }
-  }, [activeChat]);
-
-  const startNewChat = () => {
-    setActiveChat("new");
-    setMessages([]);
-    setInput("");
-    setTyping(false);
-    setIsNewChat(true);
   };
 
-  const handleSend = () => {
-    if (!input.trim()) return;
-    const userText = input;
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
 
+    const currentAnchor = anchorItem;
     setMessages((current) => [
       ...current,
-      { id: `m${Date.now()}`, role: "user", text: userText, timestamp: "Just now" },
+      {
+        id: `u${Date.now()}`,
+        role: "user",
+        text: currentAnchor ? `${text} (anchored to: ${currentAnchor.name ?? currentAnchor.category ?? "item"})` : text,
+        timestamp: "Just now",
+      },
     ]);
     setInput("");
-    setTyping(true);
-    setIsNewChat(false);
+    setSending(true);
+    setError(null);
 
-    window.setTimeout(() => {
-      setTyping(false);
-      setMessages((current) => [
-        ...current,
-        {
-          id: `mr${Date.now()}`,
-          role: "assistant",
-          text: current.length <= 1
-            ? "For that occasion, here's a great match pulled from your wardrobe."
-            : "Here's a great match from your wardrobe for that occasion:",
-          timestamp: "Just now",
-          outfitCard: { title: "Weekend Casual", match: 88, itemIds: ["w7", "w2", "w5"] },
-        },
-      ]);
-    }, 900);
+    try {
+      if (currentAnchor) {
+        // Item-anchored matching: constrained retrieval to complementary categories
+        const res = await anchorMatch(currentAnchor.id, text);
+        setAnchorItem(null);
+        setMessages((current) => [
+          ...current,
+          {
+            id: `a${Date.now()}`,
+            role: "assistant",
+            text:
+              res.matches.length > 0
+                ? `Here are pieces from your wardrobe that pair well with your ${res.anchor_item.name ?? res.anchor_item.category ?? "item"}.`
+                : "I couldn't find complementary items in your wardrobe for that piece yet.",
+            timestamp: "Just now",
+            outfit:
+              res.matches.length > 0
+                ? {
+                    title: "Matches for your item",
+                    items: res.matches.slice(0, 4).map((m) => ({
+                      item_id: m.id,
+                      image_path: m.image_path,
+                      category: m.category ?? "accessory",
+                    })),
+                  }
+                : null,
+          },
+        ]);
+      } else {
+        // Full-outfit occasion-based recommendation
+        const res = await sendChatMessage(text);
+        setMessages((current) => [
+          ...current,
+          {
+            id: res.message_id,
+            role: "assistant",
+            text: res.text ?? (res.outfit ? `Here's a look from your wardrobe: ${res.outfit.title}` : ""),
+            timestamp: "Just now",
+            outfit: res.outfit,
+          },
+        ]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -193,92 +123,139 @@ export default function Chat() {
           </div>
         </div>
         <div className="chat-sidebar-actions">
-          <button className="chat-new-button" type="button" onClick={startNewChat}>+ New Chat</button>
-          <p className="section-kicker">Chat History</p>
-        </div>
-        <div className="chat-thread-list">
-          {CHAT_HISTORY.map((chat) => (
-            <button
-              className="chat-thread-button"
-              data-active={activeChat === chat.id}
-              key={chat.id}
-              type="button"
-              onClick={() => setActiveChat(chat.id)}
-            >
-              <span>{chat.title}</span>
-              <small>{chat.time}</small>
-            </button>
-          ))}
+          <p className="section-kicker">How it works</p>
+          <p className="chat-sidebar-hint">
+            Ask for an outfit for any occasion, or attach one of your items to find pieces that go with it.
+          </p>
         </div>
       </aside>
 
       <section className="chat-main">
         <header className="chat-header">
           <div>
-            <h1>{isNewChat ? "New chat" : (chatPresets[activeChat]?.title ?? "Office outfit ideas")}</h1>
-            <p>{isNewChat ? "Start a fresh styling conversation" : (chatPresets[activeChat]?.time ?? "5 min ago")}</p>
+            <h1>Styling chat</h1>
+            <p>Recommendations come from your own wardrobe</p>
           </div>
         </header>
 
         <div className="messages">
-          {isNewChat && messages.length === 0 ? (
+          {messages.length === 0 ? (
             <div className="chat-welcome">
               <strong>How can I help style you today?</strong>
-              <p>Ask for outfit ideas, dress codes, color matching, or a look for a specific occasion.</p>
+              <p>Ask for outfit ideas for an occasion, or tap the pin below to match one of your items.</p>
             </div>
           ) : null}
 
-          {messages.map((message) => {
-            const outfitItems = message.outfitCard
-              ? message.outfitCard.itemIds.map((id) => WARDROBE.find((item) => item.id === id)).filter(Boolean)
-              : [];
-
-            return (
-              <div className="message-row" data-role={message.role} key={message.id}>
-                <div className="message-stack" data-summary={message.summary ? "true" : "false"}>
-                  <div className="message-bubble">{message.text}</div>
-                  {message.outfitCard ? (
-                    <div className="outfit-message-card">
-                      <div className="outfit-message-grid">
-                        {outfitItems.map((item) => item ? (
-                          <div className="outfit-message-item" key={item.id}>
-                            <div className="image-tile">
-                              <img src={item.image} alt={item.name} />
-                            </div>
-                            <span>{item.name}</span>
+          {messages.map((message) => (
+            <div className="message-row" data-role={message.role} key={message.id}>
+              <div className="message-stack">
+                {message.text ? <div className="message-bubble">{message.text}</div> : null}
+                {message.outfit ? (
+                  <div className="outfit-message-card">
+                    <div className="outfit-message-grid">
+                      {message.outfit.items.map((item) => (
+                        <div className="outfit-message-item" key={item.item_id}>
+                          <div className="image-tile">
+                            <img src={wardrobeImageUrl(item.image_path)} alt={item.category} />
                           </div>
-                        ) : null)}
-                      </div>
-                      <Link className="btn secondary outfit-visualize-button" to="/visualize">
-                        Visualize Outfit
-                      </Link>
+                          <span>{item.category}</span>
+                        </div>
+                      ))}
                     </div>
-                  ) : null}
-                </div>
+                    <Link
+                      className="btn secondary outfit-visualize-button"
+                      to="/visualize"
+                      state={{ outfitItemIds: message.outfit.items.map((i) => i.item_id) }}
+                    >
+                      Visualize Outfit
+                    </Link>
+                  </div>
+                ) : null}
               </div>
-            );
-          })}
+            </div>
+          ))}
 
-          {typing ? (
-            <div className="typing-indicator">
-              {[0, 1, 2].map((index) => <span key={index} style={{ animationDelay: `${index * 200}ms` }} />)}
+          {sending ? (
+            <div className="typing-indicator" aria-label="Stylist is thinking">
+              {[0, 1, 2].map((index) => (
+                <span key={index} style={{ animationDelay: `${index * 200}ms` }} />
+              ))}
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="chat-error" role="alert">
+              {error}
             </div>
           ) : null}
           <div ref={bottomRef} />
         </div>
 
         <footer className="chat-input-wrap">
+          {anchorItem ? (
+            <div className="anchor-chip">
+              <img src={wardrobeImageUrl(anchorItem.image_path)} alt={anchorItem.name ?? "anchor item"} />
+              <span>{anchorItem.name ?? anchorItem.category ?? "Selected item"}</span>
+              <button type="button" onClick={() => setAnchorItem(null)} aria-label="Remove anchor item">
+                ×
+              </button>
+            </div>
+          ) : null}
+
+          {pickerOpen ? (
+            <div className="anchor-picker">
+              <div className="anchor-picker-head">
+                <strong>Pick an item to match</strong>
+                <button type="button" onClick={() => setPickerOpen(false)} aria-label="Close item picker">
+                  ×
+                </button>
+              </div>
+              {pickerLoading ? (
+                <p className="anchor-picker-empty">Loading your wardrobe…</p>
+              ) : pickerItems.length === 0 ? (
+                <p className="anchor-picker-empty">No ready wardrobe items yet — upload some first.</p>
+              ) : (
+                <div className="anchor-picker-grid">
+                  {pickerItems.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className="anchor-picker-item"
+                      onClick={() => {
+                        setAnchorItem(item);
+                        setPickerOpen(false);
+                      }}
+                    >
+                      <img src={wardrobeImageUrl(item.image_path)} alt={item.name ?? item.category ?? "wardrobe item"} />
+                      <span>{item.name ?? item.category ?? "item"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
           <div className="chat-input">
+            <button
+              type="button"
+              onClick={openPicker}
+              aria-label="Attach a wardrobe item to match"
+              title="Match one of my items"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21.44 11.05 12.35 20.14a6 6 0 0 1-8.49-8.49l9.09-9.09a4 4 0 0 1 5.66 5.66l-9.09 9.09a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
             <input
               type="text"
-              placeholder="Type a message..."
+              placeholder={anchorItem ? "What should go with this item?" : "Type a message..."}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") handleSend();
               }}
             />
-            <button type="button" disabled={!input.trim()} onClick={handleSend} aria-label="Send message">
+            <button type="button" disabled={!input.trim() || sending} onClick={handleSend} aria-label="Send message">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m22 2-7 20-4-9-9-4 20-7Z" />
                 <path d="M22 2 11 13" />

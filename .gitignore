@@ -21,3 +21,5 @@ frontend/.env.local
 
 .DS_Store
 backend/tests/fixtures
+
+tasks/

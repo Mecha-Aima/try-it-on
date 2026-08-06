@@ -145,7 +145,7 @@ class OutfitRecommendation(BaseModel):
 class ChatMessageResponse(BaseModel):
     message_id: uuid.UUID
     role: str = "assistant"
-    outfit: OutfitRecommendation
+    outfit: Optional[OutfitRecommendation] = None  # None in the no-match case (Phase 2 contract amendment)
     text: Optional[str] = None
 
 
