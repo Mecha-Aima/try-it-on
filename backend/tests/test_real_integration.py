@@ -46,8 +46,19 @@ def override_get_current_user() -> UserOut:
     return TEST_USER
 
 
-app.dependency_overrides[get_current_user] = override_get_current_user
 client = TestClient(app)
+
+
+@pytest.fixture()
+def auth_override():
+    """Set the auth override per-test and remove it afterwards.
+
+    Module-level overrides leak across test files that pop the override in
+    their own cleanup, causing order-dependent 401s — keep it scoped here.
+    """
+    app.dependency_overrides[get_current_user] = override_get_current_user
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 def test_real_health_check():
@@ -60,7 +71,7 @@ def test_real_health_check():
 from app.ai.stubs import _STUB_PNG
 
 
-def test_real_wardrobe_and_vector_pipeline():
+def test_real_wardrobe_and_vector_pipeline(auth_override):
     """Full real integration test: upload image -> process background task -> verify NeonDB & ChromaDB -> query & cleanup."""
     # Step 1: Upload a real test image file via HTTP POST /wardrobe/upload
     fake_png_bytes = _STUB_PNG

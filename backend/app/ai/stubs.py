@@ -232,8 +232,24 @@ class StubTryOnService:
 from app.ai.segmentation import RealSegmentationService
 
 # ── Module-level singleton instances (import these in orchestration code) ────────
+# Phase 2 DI swaps: real selector + VLM prompt enhancer replace the stubs.
+# Imported lazily here to avoid a circular import (vlm.py uses the stub as fallback).
 
 segmentation_service: SegmentationService = RealSegmentationService()
-outfit_selector_service: OutfitSelectorService = StubOutfitSelectorService()
-prompt_enhancer_service: PromptEnhancerService = StubPromptEnhancerService()
 tryon_service: TryOnService = StubTryOnService()
+
+
+def _build_outfit_selector() -> OutfitSelectorService:
+    from app.ai.selector import RealOutfitSelectorService
+
+    return RealOutfitSelectorService()
+
+
+def _build_prompt_enhancer() -> PromptEnhancerService:
+    from app.ai.vlm import RealPromptEnhancerService
+
+    return RealPromptEnhancerService()
+
+
+outfit_selector_service: OutfitSelectorService = _build_outfit_selector()
+prompt_enhancer_service: PromptEnhancerService = _build_prompt_enhancer()
