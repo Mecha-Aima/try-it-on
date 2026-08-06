@@ -97,9 +97,7 @@ export function WardrobeUploader({ onUploaded }: WardrobeUploaderProps) {
     if (pending.length === 0) return;
 
     setBusy(true);
-    for (const item of pending) {
-      await uploadOne(item);
-    }
+    await Promise.all(pending.map((item) => uploadOne(item)));
     setBusy(false);
   };
 

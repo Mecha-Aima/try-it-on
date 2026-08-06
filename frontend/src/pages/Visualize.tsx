@@ -411,12 +411,11 @@ export default function Visualize() {
 
   const previewMessage =
     jobStatus === "processing"
-      ? "Generating your try-on…"
+      ? "Generating your try-on preview…"
       : generateError
-        ? generateError
-        : resultImageUrl
-          ? "Generated try-on result"
-          : "Generate a try-on using your saved avatar and selected wardrobe pieces.";
+        ? "Unable to generate preview. Please try selecting different items or avatar."
+        : "Generate a try-on preview using your saved avatar and selected wardrobe pieces.";
+
 
   return (
     <main className="page-surface">
@@ -555,13 +554,16 @@ export default function Visualize() {
           <section className="tryon-results-single">
             <div className="section-title-row">
               <p className="section-kicker">Generated Result</p>
-              {jobId ? <span className="tryon-job-label">Job {jobId.slice(0, 8)}</span> : null}
             </div>
             <div className="tryon-preview-panel image-tile">
-              {resultImageUrl ? <img src={resultImageUrl} alt="Generated try-on result" /> : null}
-              <div>{previewMessage}</div>
+              {resultImageUrl ? (
+                <img src={resultImageUrl} alt="Generated try-on result" />
+              ) : (
+                <div className="tryon-preview-placeholder">{previewMessage}</div>
+              )}
             </div>
           </section>
+
         </div>
 
         <div className="tryon-bottom-bar">

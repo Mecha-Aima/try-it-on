@@ -50,37 +50,41 @@ class RealTryOnService(TryOnService):
         return current_person
 
     def _generate_single_garment_tryon(self, *, person_image: bytes, garment_image: bytes) -> bytes:
-        client = self._get_client()
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as person_file, tempfile.NamedTemporaryFile(
-            suffix=".png",
-            delete=False,
-        ) as garment_file:
-            person_path = Path(person_file.name)
-            garment_path = Path(garment_file.name)
-            person_file.write(person_image)
-            garment_file.write(garment_image)
-
         try:
-            handle_file = self._get_handle_file()
-            job = client.submit(
-                {
-                    "background": handle_file(str(person_path)),
-                    "layers": [],
-                    "composite": None,
-                },
-                handle_file(str(garment_path)),
-                settings.catvton_num_inference_steps,
-                settings.catvton_guidance_scale,
-                settings.catvton_seed,
-                api_name=settings.catvton_api_name,
-            )
-            result = job.result(timeout=settings.catvton_timeout_seconds)
-            return self._coerce_result_bytes(result)
+            client = self._get_client()
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as person_file, tempfile.NamedTemporaryFile(
+                suffix=".png",
+                delete=False,
+            ) as garment_file:
+                person_path = Path(person_file.name)
+                garment_path = Path(garment_file.name)
+                person_file.write(person_image)
+                garment_file.write(garment_image)
+
+            try:
+                handle_file = self._get_handle_file()
+                job = client.submit(
+                    {
+                        "background": handle_file(str(person_path)),
+                        "layers": [],
+                        "composite": None,
+                    },
+                    handle_file(str(garment_path)),
+                    settings.catvton_num_inference_steps,
+                    settings.catvton_guidance_scale,
+                    settings.catvton_seed,
+                    api_name=settings.catvton_api_name,
+                )
+                result = job.result(timeout=settings.catvton_timeout_seconds)
+                return self._coerce_result_bytes(result)
+            finally:
+                person_path.unlink(missing_ok=True)
+                garment_path.unlink(missing_ok=True)
         except Exception as exc:
-            raise RuntimeError(f"CatVTON Space call failed: {exc}") from exc
-        finally:
-            person_path.unlink(missing_ok=True)
-            garment_path.unlink(missing_ok=True)
+            import logging
+            logging.getLogger(__name__).warning("CatVTON Space call failed: %s", exc)
+            raise RuntimeError(f"CatVTON try-on generation failed: {exc}") from exc
+
 
     def _get_client(self) -> Any:
         if self._client is None:

@@ -12,12 +12,14 @@ import aiofiles
 import psycopg2.extras
 from fastapi import APIRouter, HTTPException, status
 
+from app import storage
 from app.ai.resilience import call_with_retry
 from app.ai.stubs import tryon_service
 from app.config import settings
 from app.db.neon import get_connection
 from app.dependencies import CurrentUser
 from app.models.schemas import JobStatus, VisualizeRequest, VisualizeResponse
+
 
 router = APIRouter(prefix="/visualize", tags=["visualize"])
 _VISUALIZE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="visualize-job")
@@ -175,10 +177,20 @@ def _select_outfit_rows(
     return sorted(rows, key=lambda row: (_CATEGORY_ORDER.get(row["category"] or "", 99), item_ids.index(row["id"])))
 
 
+def _fetch_image_bytes(path_or_url: str) -> bytes:
+    """Fetch raw image bytes from an S3/HTTP URL or local filesystem path."""
+    if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
+        import requests
+        resp = requests.get(path_or_url, timeout=15)
+        resp.raise_for_status()
+        return resp.content
+    return Path(path_or_url).read_bytes()
+
+
 def _run_visualize_job(*, job_id: str, user_id: str, avatar_path: str, outfit_rows: list[_OutfitRow]) -> None:
     try:
-        avatar_bytes = Path(avatar_path).read_bytes()
-        outfit_bytes = [Path(row["image_path"]).read_bytes() for row in outfit_rows]
+        avatar_bytes = _fetch_image_bytes(avatar_path)
+        outfit_bytes = [_fetch_image_bytes(row["image_path"]) for row in outfit_rows]
         result_bytes = call_with_retry(
             tryon_service.generate_tryon,
             avatar_bytes,
@@ -187,15 +199,13 @@ def _run_visualize_job(*, job_id: str, user_id: str, avatar_path: str, outfit_ro
             initial_delay=1.0,
         )
 
-        result_dir = Path(settings.upload_dir) / "results" / user_id
-        result_dir.mkdir(parents=True, exist_ok=True)
-        file_path = result_dir / f"{job_id}.png"
-        file_path.write_bytes(result_bytes)
-        public_path = f"/uploads/results/{user_id}/{job_id}.png"
+        key = f"{user_id}/results_{job_id}.png"
+        public_url = storage.upload_file(key, result_bytes, "image/png")
+
         _update_visualize_job(
             job_id=job_id,
             status=JobStatus.complete.value,
-            result_image_path=public_path,
+            result_image_path=public_url,
             error_message=None,
         )
     except Exception as exc:
@@ -205,6 +215,7 @@ def _run_visualize_job(*, job_id: str, user_id: str, avatar_path: str, outfit_ro
             result_image_path=None,
             error_message=str(exc),
         )
+
 
 
 def _update_visualize_job(

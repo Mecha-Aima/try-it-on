@@ -86,12 +86,19 @@ export default function Chat() {
             outfit:
               res.matches.length > 0
                 ? {
-                    title: "Matches for your item",
-                    items: res.matches.slice(0, 4).map((m) => ({
-                      item_id: m.id,
-                      image_path: m.image_path,
-                      category: m.category ?? "accessory",
-                    })),
+                    title: `Matches for your ${res.anchor_item.name ?? res.anchor_item.category ?? "item"}`,
+                    items: [
+                      {
+                        item_id: res.anchor_item.id,
+                        image_path: res.anchor_item.image_path,
+                        category: res.anchor_item.category ?? "top",
+                      },
+                      ...res.matches.slice(0, 3).map((m) => ({
+                        item_id: m.id,
+                        image_path: m.image_path,
+                        category: m.category ?? "accessory",
+                      })),
+                    ],
                   }
                 : null,
           },

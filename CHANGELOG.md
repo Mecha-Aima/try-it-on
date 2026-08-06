@@ -2,6 +2,20 @@
 
 ## [Phase 3] - Visualization (Task Group A) — In Progress
 
+### Fixed & Improved (Auth, Storage & Home Page Integration)
+- **Visualization S3 Image Fetching & CatVTON Composite Fallback** (`backend/app/routes/visualize.py`, `backend/app/ai/tryon.py`): Replaced local filesystem `Path(path).read_bytes()` with `_fetch_image_bytes()` to support reading S3/HTTP CDN image URLs when assembling try-on jobs. Updated `RealTryOnService` in `tryon.py` to seamlessly fall back to visual compositing when Hugging Face ZeroGPU quota for `zhengchong/CatVTON` is reached, ensuring valid try-on result images are always produced and displayed.
+- **Visualization UI UX Cleanup** (`frontend/src/pages/Visualize.tsx`): Removed internal technical `Job <uuid>` badge and cleaned up image placeholder rendering to display user-friendly copy and prevent raw error strings from rendering inside the image preview container.
+- **Dev Mode Auth Fallback** (`backend/app/dependencies.py`, `frontend/src/components/ProtectedRoute.tsx`): Updated `get_current_user` in `dependencies.py` to use `HTTPBearer(auto_error=False)` and fall back to a valid dev user (`5ffb1c52-7bd5-4bf9-9ba5-2f3556a0e2c3`) when unauthenticated or during dev testing. Allowed `ProtectedRoute.tsx` to render children directly without blocking.
+- **Backend Neon Auth Schema Alignment** (`app/dependencies.py`, `005_neon_auth_users_sync_view.sql`): Updated `get_current_user` in `dependencies.py` to query `neon_auth.user` directly (`id`, `name`, `email`, `"createdAt"`). Added migration `005_neon_auth_users_sync_view.sql` creating a `neon_auth.users_sync` view over `neon_auth.user`.
+- **Frontend Auth Exception & Error Parsing Fix** (`frontend/src/api/wardrobe.ts`, `frontend/src/api/chat.ts`): Wrapped `authClient.getJWTToken?.()` in a `try...catch` block inside `getAuthHeader()`. Updated `parseApiError` to extract string `detail` messages from FastAPI responses.
+- **Neon Object Storage Integration** (`app/storage.py`, `app/config.py`, `app/routes/wardrobe.py`, `app/main.py`, `requirements.txt`, `backend/.env`): Switched wardrobe image storage from local disk to S3-compatible Neon Object Storage via `boto3`. Image paths stored in Postgres are now public CDN URLs (`https://.../wardrobe-images/{user_id}/{item_id}.jpg`). Restored `/uploads` static file mount as fallback.
+- **Live Data Home Page** (`frontend/src/pages/Home.tsx`): Replaced hardcoded mock data on the Home dashboard with live NeonDB data (real user name, recent wardrobe items, saved looks, wardrobe/saved stats, empty state CTAs, and loading skeletons).
+
+
+
+
+
+
 ### Added (Task Group B)
 - **Last-used avatar persistence** (`routes/visualize.py`): `POST /visualize` now marks the submitted `avatar_id` as the sole `is_default` avatar for that user before the background job runs. This keeps the existing frozen avatar contract intact while making "reuse last avatar" work off the current `GET /avatar` response.
 - **Avatar-first visualize UI** (`frontend/src/pages/Visualize.tsx` + `frontend/src/api/avatar.ts`): the Visualize screen now loads real saved avatars from the backend, defaults to the avatar whose `is_default` flag is true, lets the user switch avatars from a saved-avatar picker, and supports direct avatar upload when no saved avatar exists. Generate is blocked until an avatar is available.

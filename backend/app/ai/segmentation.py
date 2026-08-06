@@ -319,9 +319,9 @@ class RealSegmentationService(SegmentationService):
             if not isinstance(item, dict):
                 continue
 
-            # 1. Score threshold check (ignore low-confidence detections < 0.35)
+            # 1. Score threshold check (ignore low-confidence detections < 0.50)
             score = float(item.get("score", 1.0))
-            if score < 0.35:
+            if score < 0.50:
                 continue
 
             label_raw = str(item.get("label", "")).lower()
@@ -348,8 +348,8 @@ class RealSegmentationService(SegmentationService):
                 bh = bottom - top
                 area_ratio = float(bw * bh) / float(orig_w * orig_h)
 
-                # 2. Area threshold check (ignore tiny noise specks < 1.5% of image area)
-                if area_ratio < 0.015:
+                # 2. Area threshold check (ignore tiny noise specks < 4% of image area)
+                if area_ratio < 0.04:
                     continue
 
                 pad = 5
@@ -360,10 +360,7 @@ class RealSegmentationService(SegmentationService):
                     min(orig_h, bottom + pad),
                 )
 
-                masked_img = Image.new("RGB", (orig_w, orig_h), (255, 255, 255))
-                masked_img.paste(original_img, (0, 0), mask=mask_img)
-
-                crop_img = masked_img.crop(crop_box)
+                crop_img = original_img.crop(crop_box)
                 buf = io.BytesIO()
                 crop_img.save(buf, format="JPEG", quality=95)
                 crop_bytes = buf.getvalue()

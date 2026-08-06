@@ -1,7 +1,6 @@
 """FastAPI application entry point."""
 
 from pathlib import Path
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -27,10 +26,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Serve uploaded images as static files
-_upload_dir = Path(settings.upload_dir)
-_upload_dir.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(_upload_dir)), name="uploads")
+# Static files mount for local storage fallback
+upload_path = Path(settings.upload_dir)
+upload_path.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(upload_path)), name="uploads")
+
 
 # Routers
 app.include_router(auth.router)
@@ -47,3 +47,4 @@ app.include_router(test_ai.router)
 def health_check() -> HealthResponse:
     """Liveness check — returns 200 if the server is running."""
     return HealthResponse(status="ok")
+
