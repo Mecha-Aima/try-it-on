@@ -1,5 +1,30 @@
 # Changelog
 
+## [Phase 2] - Conversational Recommendation (Developers 1 + 2 + 3) — Complete
+
+### Added
+- **VLM Prompt Enhancement** (`app/ai/vlm.py`): `RealPromptEnhancerService` calls hosted `Qwen/Qwen2-VL-2B-Instruct` via `huggingface_hub.InferenceClient.chat_completion` with a strict JSON contract (`search_query`, `intent` full_outfit|anchor_match, `constraints.occasions`). Falls back to the keyword stub on any transport/parse failure so chat never hard-fails on a model outage.
+- **Text Embedding** (`app/ai/embeddings.py`): `embed_text()` reuses the local Marqo-FashionSigLIP (open_clip `encode_text`) — same model that embeds wardrobe images at upload, so text↔image similarity shares one 768-dim space.
+- **Category-Aware Selector** (`app/ai/selector.py`): `RealOutfitSelectorService` ranks candidates by retrieval similarity and greedily fills slots (one top XOR dress, one bottom unless dress, one shoes, one accessory; 1–4 items).
+- **Item-Anchored Matching**: `db/vector.py::get_embeddings_by_ids` retrieves the anchor item's stored image embedding to drive complementary-category search (no extra model call); `routes/chat.py` constrains retrieval per category and excludes the anchor itself.
+- **Chat Orchestration**: `routes/chat.py` chains VLM → text-embed → ChromaDB search → selector → outfit, all retry-wrapped via `call_with_retry`. No-match returns `outfit: null` + explanatory `text` (contract amendment). 503 with `AI_SERVICE_UNAVAILABLE` when the text encoder is down.
+- **Frontend Chat UI** (`pages/Chat.tsx` + `api/chat.ts`): rewired from `prototypeData` to real `/chat/message` and `/chat/anchor`. Rich outfit cards render real item thumbnails; item-anchored mode via attach-item chip + wardrobe picker grid; loading/typing, error, and empty states; Visualize button passes outfit item IDs via router state.
+
+### Contract amendment (flagged)
+- `ChatMessageResponse.outfit` is now **nullable** (`openapi.yaml`, `schemas.py`, `types/api.ts`): `null` in the no-match case, which the original contract could not represent. All paths/methods unchanged — backward compatible.
+
+### Tests (all real, no mocks)
+- `tests/test_phase2_services.py` (12): real selector algorithm, VLM JSON parser, **live** Qwen2-VL endpoint contract test, **live** SigLIP 768-dim unit-vector test.
+- `tests/test_chat_pipeline.py` (5): real e2e against NeonDB + ChromaDB — full-outfit, item-anchored (anchor category excluded), anchor 404, no-match null-outfit. Fixture purges prior-run vectors and blocks on index visibility to stay deterministic.
+- Fixed cross-file 401 pollution: `test_real_integration.py` auth override moved from module scope into a per-test fixture.
+- **Full suite: 69 passed.** Frontend `npm run build` + `npm run lint` green.
+
+### Next steps (Phase 3)
+- Swap `StubTryOnService` for a real CatVTON service (`zhengchong/CatVTON` Space) behind `generate_tryon`; avatar upload + "last used avatar" persistence; visualize endpoint + avatar picker modal + try-on result screen.
+- Deferred backlog items to consider for Phase 3+: `match_score` on outfits, chat-history GET endpoint, saved-looks table.
+
+---
+
 ## [Phase 1] - Segmentation & FashionCLIP Embedding (Developer 3) — Complete
 
 ### Added
