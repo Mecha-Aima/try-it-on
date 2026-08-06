@@ -10,9 +10,11 @@ __pycache__/
 
 # ChromaDB local data
 backend/chroma_data/
+chroma_data/
 
 # Uploaded files
 backend/uploads/
+uploads/
 
 # Frontend
 frontend/node_modules/

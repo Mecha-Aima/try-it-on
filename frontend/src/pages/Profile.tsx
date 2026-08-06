@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listAvatars } from "../api/avatar";
+import { getUserPreferences, updateUserPreferences } from "../api/preferences";
+import { wardrobeImageUrl } from "../api/wardrobe";
 import { authClient } from "../auth";
+import type { AvatarOut } from "../types/api";
 
 interface UserProfile {
   id: string;
@@ -9,17 +13,25 @@ interface UserProfile {
 
 const styles = ["Minimalist", "Streetwear", "Business", "Formal", "Casual", "Boho", "Sporty"];
 const occasions = ["Work", "University", "Party", "Wedding", "Travel", "Casual"];
-const defaultColors = ["#111111", "#434343", "#274a84", "#3d7f38", "#a27d17", "#823a36", "#bcbcbc", "#f8f8f8"];
+const defaultColors = ["#111111", "#434343", "#274A84", "#3D7F38", "#A27D17", "#823A36", "#BCBCBC", "#F8F8F8"];
 const settingsSections = ["Profile", "Style Preferences", "Account", "Notifications", "Privacy"];
 
 export default function Profile() {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [selectedStyle, setSelectedStyle] = useState("Minimalist");
-  const [selectedOccasions, setSelectedOccasions] = useState(["Work", "Casual"]);
   const [activeSection, setActiveSection] = useState("Profile");
+  const [avatars, setAvatars] = useState<AvatarOut[]>([]);
+  const [avatarsLoading, setAvatarsLoading] = useState(true);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  const [selectedStyles, setSelectedStyles] = useState<string[]>(["Minimalist"]);
+  const [selectedOccasions, setSelectedOccasions] = useState<string[]>(["Work", "Casual"]);
   const [favoriteColors, setFavoriteColors] = useState(defaultColors);
   const [activeFavoriteColor, setActiveFavoriteColor] = useState(defaultColors[0]);
   const [manageColor, setManageColor] = useState<string | null>(null);
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
+  const [preferencesError, setPreferencesError] = useState<string | null>(null);
+  const [preferencesSaved, setPreferencesSaved] = useState(false);
   const colorPickerRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -28,12 +40,69 @@ export default function Profile() {
     });
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    const loadAvatars = async () => {
+      setAvatarsLoading(true);
+      setAvatarError(null);
+      try {
+        const data = await listAvatars();
+        if (!active) return;
+        setAvatars(data.avatars);
+      } catch (error) {
+        if (!active) return;
+        setAvatarError(error instanceof Error ? error.message : "Couldn't load your avatars.");
+      } finally {
+        if (active) setAvatarsLoading(false);
+      }
+    };
+
+    const loadPreferences = async () => {
+      setPreferencesLoading(true);
+      setPreferencesError(null);
+      try {
+        const data = await getUserPreferences();
+        if (!active) return;
+        setSelectedStyles(data.style_archetypes.length > 0 ? data.style_archetypes : ["Minimalist"]);
+        setFavoriteColors(data.favorite_colors.length > 0 ? data.favorite_colors : defaultColors);
+        setSelectedOccasions(data.preferred_occasions.length > 0 ? data.preferred_occasions : ["Work", "Casual"]);
+        setActiveFavoriteColor((current) => data.favorite_colors[0] ?? current ?? defaultColors[0]);
+      } catch (error) {
+        if (!active) return;
+        setPreferencesError(error instanceof Error ? error.message : "Couldn't load your preferences.");
+      } finally {
+        if (active) setPreferencesLoading(false);
+      }
+    };
+
+    void loadAvatars();
+    void loadPreferences();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const defaultAvatar = useMemo(
+    () => avatars.find((avatar) => avatar.is_default) ?? avatars[0] ?? null,
+    [avatars],
+  );
+
   const handleSignOut = async () => {
     await authClient.signOut();
     window.location.href = "/";
   };
 
+  const toggleStyle = (style: string) => {
+    setPreferencesSaved(false);
+    setSelectedStyles((current) =>
+      current.includes(style) ? current.filter((item) => item !== style) : [...current, style],
+    );
+  };
+
   const toggleOccasion = (occasion: string) => {
+    setPreferencesSaved(false);
     setSelectedOccasions((current) =>
       current.includes(occasion) ? current.filter((item) => item !== occasion) : [...current, occasion],
     );
@@ -41,12 +110,14 @@ export default function Profile() {
 
   const addFavoriteColor = (color: string) => {
     const normalizedColor = color.toUpperCase();
+    setPreferencesSaved(false);
     setFavoriteColors((current) => (current.includes(normalizedColor) ? current : [...current, normalizedColor]));
     setActiveFavoriteColor(normalizedColor);
     setManageColor(normalizedColor);
   };
 
   const removeFavoriteColor = (colorToRemove: string) => {
+    setPreferencesSaved(false);
     setFavoriteColors((current) => {
       const nextColors = current.filter((color) => color !== colorToRemove);
       if (activeFavoriteColor === colorToRemove) {
@@ -55,6 +126,28 @@ export default function Profile() {
       return nextColors;
     });
     setManageColor((current) => (current === colorToRemove ? null : current));
+  };
+
+  const handleSavePreferences = async () => {
+    setPreferencesSaving(true);
+    setPreferencesError(null);
+    setPreferencesSaved(false);
+    try {
+      const data = await updateUserPreferences({
+        style_archetypes: selectedStyles,
+        favorite_colors: favoriteColors,
+        preferred_occasions: selectedOccasions,
+      });
+      setSelectedStyles(data.style_archetypes);
+      setFavoriteColors(data.favorite_colors);
+      setSelectedOccasions(data.preferred_occasions);
+      setActiveFavoriteColor(data.favorite_colors[0] ?? "");
+      setPreferencesSaved(true);
+    } catch (error) {
+      setPreferencesError(error instanceof Error ? error.message : "Couldn't save your preferences.");
+    } finally {
+      setPreferencesSaving(false);
+    }
   };
 
   return (
@@ -69,10 +162,10 @@ export default function Profile() {
       <div className="settings-layout">
         <aside className="settings-sidebar">
           <div className="settings-profile">
-            <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop&auto=format" alt="" />
+            {defaultAvatar ? <img src={wardrobeImageUrl(defaultAvatar.image_path)} alt="" /> : null}
             <div>
-              <strong>{user?.name || "Areej Fatima"}</strong>
-              <span>{user?.email || "areej@mail.com"}</span>
+              <strong>{user?.name || "Username"}</strong>
+              <span>{user?.email || "you@example.com"}</span>
             </div>
           </div>
           {settingsSections.map((section) => (
@@ -101,13 +194,13 @@ export default function Profile() {
                   </div>
                   <div className="settings-card-body settings-card-body-profile">
                     <div className="settings-preview-tile">
-                      <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=260&h=260&fit=crop&auto=format" alt="Avatar preview" />
+                      {defaultAvatar ? <img src={wardrobeImageUrl(defaultAvatar.image_path)} alt="Avatar preview" /> : null}
                     </div>
                     <div className="settings-profile-copy">
                       <strong>{user?.name || "Username"}</strong>
                       <p>Display name shown across your wardrobe</p>
-                      <button className="btn secondary" type="button">Change Avatar</button>
-                      <span>JPG, PNG · Max 5MB</span>
+                      <button className="btn secondary" type="button">Manage Avatar in Visualize</button>
+                      <span>{avatarsLoading ? "Loading avatars…" : avatarError ?? "JPG, PNG · Saved in your avatar library"}</span>
                     </div>
                   </div>
                 </section>
@@ -118,13 +211,13 @@ export default function Profile() {
                   </div>
                   <div className="settings-card-body settings-card-body-profile">
                     <div className="settings-preview-tile">
-                      <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=260&h=260&fit=crop&auto=format" alt="Body photo preview" />
+                      {defaultAvatar ? <img src={wardrobeImageUrl(defaultAvatar.image_path)} alt="Body photo preview" /> : null}
                     </div>
                     <div className="settings-profile-copy">
-                      <strong>Current body photo</strong>
-                      <p>This photo is used for front & side view visualization.</p>
-                      <button className="btn secondary" type="button">Change Body Photo</button>
-                      <span>JPG, PNG · Max 10MB · Full-body preferred</span>
+                      <strong>{defaultAvatar?.label || "Current body photo"}</strong>
+                      <p>This saved avatar is used for try-on generation until you choose another one.</p>
+                      <button className="btn secondary" type="button">Change in Visualize</button>
+                      <span>{avatarsLoading ? "Loading avatars…" : avatarError ?? "Saved avatar library powers virtual try-on"}</span>
                     </div>
                   </div>
                 </section>
@@ -144,7 +237,7 @@ export default function Profile() {
                   <p className="settings-helper-copy">Preferred Style — select all that apply</p>
                   <div className="choice-row settings-style-row">
                     {styles.map((style) => (
-                      <button data-active={selectedStyle === style} key={style} type="button" onClick={() => setSelectedStyle(style)}>
+                      <button data-active={selectedStyles.includes(style)} key={style} type="button" onClick={() => toggleStyle(style)}>
                         {style}
                       </button>
                     ))}
@@ -169,6 +262,7 @@ export default function Profile() {
                           onClick={() => {
                             setActiveFavoriteColor(color);
                             setManageColor((current) => (current === color ? null : color));
+                            setPreferencesSaved(false);
                           }}
                         />
                         <button
@@ -211,6 +305,16 @@ export default function Profile() {
                       </button>
                     ))}
                   </div>
+                </div>
+              </section>
+
+              <section className="panel settings-pref-panel">
+                <div className="settings-card-body settings-preferences-actions">
+                  {preferencesError ? <div className="chat-error" role="alert">{preferencesError}</div> : null}
+                  {preferencesSaved ? <div className="tryon-success-copy">Preferences saved</div> : null}
+                  <button className="btn" disabled={preferencesLoading || preferencesSaving} type="button" onClick={() => void handleSavePreferences()}>
+                    {preferencesSaving ? "Saving…" : "Save Preferences"}
+                  </button>
                 </div>
               </section>
 

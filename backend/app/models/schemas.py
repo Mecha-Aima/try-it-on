@@ -188,3 +188,40 @@ class VisualizeResponse(BaseModel):
     status: JobStatus
     result_image_path: Optional[str] = None
     error_message: Optional[str] = None
+
+
+# ── Saved Looks ───────────────────────────────────────────────────────────────
+
+
+class SavedLookCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    outfit_item_ids: list[uuid.UUID] = Field(min_length=1, max_length=4)
+
+
+class SavedLookOut(BaseModel):
+    id: uuid.UUID
+    user_id: str
+    name: str
+    cover_image_path: Optional[str] = None
+    created_at: datetime
+    items: list[WardrobeItemOut]
+
+
+class SavedLookListResponse(BaseModel):
+    saved_looks: list[SavedLookOut]
+
+
+# ── User Preferences ──────────────────────────────────────────────────────────
+
+
+class UserPreferencesOut(BaseModel):
+    style_archetypes: list[str] = Field(default_factory=list)
+    favorite_colors: list[str] = Field(default_factory=list)
+    preferred_occasions: list[str] = Field(default_factory=list)
+    updated_at: Optional[datetime] = None
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    style_archetypes: list[str] = Field(default_factory=list, max_length=20)
+    favorite_colors: list[str] = Field(default_factory=list, max_length=30)
+    preferred_occasions: list[str] = Field(default_factory=list, max_length=20)

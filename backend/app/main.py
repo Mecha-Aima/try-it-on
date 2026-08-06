@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.models.schemas import HealthResponse
-from app.routes import auth, avatar, chat, test_ai, visualize, wardrobe
+from app.routes import auth, avatar, chat, preferences, saved_looks, test_ai, visualize, wardrobe
 
 app = FastAPI(
     title="Try-it-on API",
@@ -38,6 +38,8 @@ app.include_router(wardrobe.router)
 app.include_router(chat.router)
 app.include_router(avatar.router)
 app.include_router(visualize.router)
+app.include_router(saved_looks.router)
+app.include_router(preferences.router)
 app.include_router(test_ai.router)
 
 

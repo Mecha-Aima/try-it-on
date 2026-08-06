@@ -14,13 +14,22 @@ import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
 
+_env_path = Path(__file__).parent.parent / ".env"
+if _env_path.exists():
+    for _line in _env_path.read_text().splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            if _k not in os.environ:
+                os.environ[_k] = _v.strip().strip('"').strip("'")
+
 from app.ai.interfaces import SegmentationService, SegmentAndEmbedResult
 from app.ai.segmentation import RealSegmentationService
 from app.main import app
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
-SINGLE_ITEM_PATH = FIXTURES_DIR / "single_item_top.jpg"
-MULTI_ITEM_PATH = FIXTURES_DIR / "multi_item_flatlay.jpg"
+REPO_ROOT = Path(__file__).parent.parent.parent
+SINGLE_ITEM_PATH = REPO_ROOT / "frontend" / "public" / "wardrobe-user" / "white-tee.png"
+MULTI_ITEM_PATH = REPO_ROOT / "frontend" / "public" / "wardrobe-user" / "jeans.jpeg"
 
 
 @pytest.fixture
@@ -126,4 +135,3 @@ def test_test_ai_process_endpoint():
     first_sim = data["similarities"][0]
     assert "similarity_score" in first_sim
     assert "similarity_percentage" in first_sim
-

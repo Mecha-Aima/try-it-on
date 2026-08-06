@@ -11,10 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from app.ai.interfaces import OutfitCandidate
-from app.ai.selector import RealOutfitSelectorService, _cosine
-from app.ai.vlm import RealPromptEnhancerService, _parse_vlm_output
-
 # Load backend/.env so HF_TOKEN / model settings resolve like they do in dev
 _env_path = Path(__file__).parent.parent / ".env"
 if _env_path.exists():
@@ -24,6 +20,10 @@ if _env_path.exists():
             _k, _v = _line.split("=", 1)
             if _k not in os.environ:
                 os.environ[_k] = _v.strip().strip('"').strip("'")
+
+from app.ai.interfaces import OutfitCandidate
+from app.ai.selector import RealOutfitSelectorService, _cosine
+from app.ai.vlm import RealPromptEnhancerService, _parse_vlm_output
 
 
 def _candidate(item_id: str, category: str, similarity: float) -> OutfitCandidate:
