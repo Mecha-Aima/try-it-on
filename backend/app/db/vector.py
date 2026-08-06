@@ -132,6 +132,35 @@ def query_similar(
     return output
 
 
+def get_embeddings_by_ids(*, user_id: str, item_ids: list[str]) -> dict[str, list[float]]:
+    """Fetch stored embeddings for specific wardrobe items owned by a user.
+
+    Used by the item-anchored matching flow, where the anchor item's stored
+    image embedding becomes the retrieval query vector.
+
+    Args:
+        user_id:  UUID string of the item owner.
+        item_ids: Wardrobe item UUID strings to look up.
+
+    Returns:
+        Mapping of item_id -> embedding for items found in the collection.
+        Missing items are simply absent from the dict.
+    """
+    if not item_ids:
+        return {}
+
+    collection = _get_collection()
+    results = collection.get(
+        ids=[_doc_id(user_id, item_id) for item_id in item_ids],
+        include=["embeddings", "metadatas"],
+    )
+
+    embeddings: dict[str, list[float]] = {}
+    for meta, emb in zip(results.get("metadatas", []), results.get("embeddings", [])):
+        embeddings[meta["item_id"]] = list(emb)
+    return embeddings
+
+
 def delete_item(*, user_id: str, item_id: str) -> None:
     """Remove a wardrobe item's embedding from the vector store.
 

@@ -623,11 +623,14 @@ components:
           type: string
           enum: [assistant]
         outfit:
+          # Nullable since Phase 2: null in the no-match case (wardrobe has no
+          # usable items for the query). `text` carries the explanation then.
           $ref: "#/components/schemas/OutfitRecommendation"
+          nullable: true
         text:
           type: string
           nullable: true
-          description: Optional natural-language commentary from the VLM
+          description: Optional natural-language commentary; carries the no-match explanation when outfit is null
 
     AnchorMatchRequest:
       type: object

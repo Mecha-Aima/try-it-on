@@ -99,7 +99,8 @@ export interface OutfitRecommendation {
 export interface ChatMessageResponse {
   message_id: string;
   role: "assistant";
-  outfit: OutfitRecommendation;
+  /** Null in the no-match case — `text` then carries the explanation. */
+  outfit: OutfitRecommendation | null;
   text: string | null;
 }
 
