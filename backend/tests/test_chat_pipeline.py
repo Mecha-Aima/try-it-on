@@ -138,12 +138,64 @@ def stocked_wardrobe():
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM wardrobe_items WHERE user_id = %s", (TEST_USER.id,))
-            cur.execute(
-                "DELETE FROM chat_messages WHERE user_id IN (%s, %s)",
-                (TEST_USER.id, EMPTY_USER.id),
-            )
+            cur.execute("DELETE FROM chat_messages WHERE user_id IN (%s, %s)", (TEST_USER.id, EMPTY_USER.id))
+            cur.execute("DELETE FROM chat_threads WHERE user_id IN (%s, %s)", (TEST_USER.id, EMPTY_USER.id))
         conn.commit()
     _purge_vectors_for_user(TEST_USER.id)
+
+
+def test_chat_threads_crud_e2e(stocked_wardrobe):
+    """Verify creating, listing, reading, and deleting chat threads via API."""
+    app.dependency_overrides[get_current_user] = _override_user(TEST_USER)
+    try:
+        # Create thread
+        res = client.post("/chat/threads")
+        assert res.status_code == 201
+        t_data = res.json()
+        thread_id = t_data["id"]
+        assert t_data["title"] == "New Styling Chat"
+
+        # List threads
+        res_list = client.get("/chat/threads")
+        assert res_list.status_code == 200
+        threads = res_list.json()["threads"]
+        assert any(t["id"] == thread_id for t in threads)
+
+        # Send message in thread
+        res_msg = client.post("/chat/message", json={"message": "Suggest a work outfit", "thread_id": thread_id})
+        assert res_msg.status_code == 200
+        assert res_msg.json()["thread_id"] == thread_id
+
+        # Get thread details with history
+        res_detail = client.get(f"/chat/threads/{thread_id}")
+        assert res_detail.status_code == 200
+        detail = res_detail.json()
+        assert len(detail["messages"]) >= 2  # user + assistant
+
+        # Delete thread
+        res_del = client.delete(f"/chat/threads/{thread_id}")
+        assert res_del.status_code == 204
+
+        # Confirm deleted
+        res_404 = client.get(f"/chat/threads/{thread_id}")
+        assert res_404.status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_casual_chat_vlm_agent_e2e(stocked_wardrobe):
+    """Casual question -> action='chat' -> text-only response without outfit recommendation."""
+    app.dependency_overrides[get_current_user] = _override_user(TEST_USER)
+    try:
+        response = client.post("/chat/message", json={"message": "Hi, what colors go best with olive green pants?"})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["role"] == "assistant"
+        assert data["outfit"] is None
+        assert data["text"] is not None and len(data["text"]) > 0
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
 
 
 def _purge_vectors_for_user(user_id: str) -> None:

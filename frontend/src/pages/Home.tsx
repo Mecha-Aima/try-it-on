@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { authClient } from "../auth";
+import { listChatThreads } from "../api/chat";
 import { listSavedLooks } from "../api/saved";
 import { listWardrobeItems, wardrobeImageUrl } from "../api/wardrobe";
-import type { SavedLookOut, WardrobeItemOut } from "../types/api";
+import type { ChatThreadOut, SavedLookOut, WardrobeItemOut } from "../types/api";
 
 // Greeting based on local time
 function greeting(): string {
@@ -40,6 +41,8 @@ export default function Home() {
   const [savedLooks, setSavedLooks] = useState<SavedLookOut[]>([]);
   const [savedTotal, setSavedTotal] = useState<number | null>(null);
   const [savedLoading, setSavedLoading] = useState(true);
+  const [chatThreads, setChatThreads] = useState<ChatThreadOut[]>([]);
+  const [chatThreadsLoading, setChatThreadsLoading] = useState(true);
 
   useEffect(() => {
     authClient.getSession().then((res: unknown) => {
@@ -67,6 +70,16 @@ export default function Home() {
       .then((d) => { if (active) { setSavedLooks(d.saved_looks); setSavedTotal(d.saved_looks.length); } })
       .catch(() => { if (active) setSavedTotal(0); })
       .finally(() => { if (active) setSavedLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setChatThreadsLoading(true);
+    listChatThreads()
+      .then((d) => { if (active) setChatThreads(d.threads); })
+      .catch(() => { if (active) setChatThreads([]); })
+      .finally(() => { if (active) setChatThreadsLoading(false); });
     return () => { active = false; };
   }, []);
 
@@ -213,16 +226,17 @@ export default function Home() {
               <p className="section-kicker">Continue Chatting</p>
               <Link to="/chat">New chat</Link>
             </div>
-            {savedLoading ? (
+            {chatThreadsLoading ? (
               <div style={{ display: "flex", flexDirection: "column", gap: ".5rem", padding: ".5rem 0" }}>
                 {[0,1,2].map((i) => <Skeleton key={i} h="2.5rem" radius="8px" />)}
               </div>
-            ) : savedLooks.length > 0 ? (
+            ) : chatThreads.length > 0 ? (
               <div className="chat-history-list">
-                {savedLooks.slice(0, 5).map((look) => (
-                  <Link className="soft-panel chat-history-card" key={look.id} to="/chat">
-                    <span>{look.name}</span>
-                    <small>{formatRelativeTime(look.created_at)}</small>
+                {chatThreads.slice(0, 5).map((thread) => (
+                  <Link className="soft-panel chat-history-card" key={thread.id} to={`/chat?thread_id=${thread.id}`}>
+                    <span style={{ fontWeight: 600 }}>{thread.title}</span>
+                    {thread.snippet ? <small style={{ display: "block", color: "var(--text-muted)", fontSize: "0.75rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{thread.snippet}</small> : null}
+                    <small style={{ fontSize: "0.7rem", opacity: 0.8 }}>{formatRelativeTime(thread.updated_at)}</small>
                   </Link>
                 ))}
               </div>

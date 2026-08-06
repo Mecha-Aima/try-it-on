@@ -81,8 +81,24 @@ export interface WardrobeListResponse {
 
 // ── Chat / Recommendation ─────────────────────────────────────────────────────
 
+export interface ChatThreadOut {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  snippet: string | null;
+}
+
+export interface ChatThreadListResponse {
+  threads: ChatThreadOut[];
+}
+
 export interface ChatMessageRequest {
   message: string;
+  thread_id?: string | null;
+  anchor_item_id?: string | null;
+  attachment_image_path?: string | null;
 }
 
 export interface OutfitItem {
@@ -96,10 +112,30 @@ export interface OutfitRecommendation {
   items: OutfitItem[];
 }
 
+export interface ChatMessageOut {
+  id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  attachment_image_path: string | null;
+  outfit: OutfitRecommendation | null;
+  created_at: string;
+}
+
+export interface ChatThreadDetailResponse {
+  thread: ChatThreadOut;
+  messages: ChatMessageOut[];
+}
+
+export interface ChatAttachmentResponse {
+  attachment_image_path: string;
+}
+
 export interface ChatMessageResponse {
+  thread_id: string;
   message_id: string;
   role: "assistant";
-  /** Null in the no-match case — `text` then carries the explanation. */
+  /** Null in no-match or chat-only case — `text` then carries the response. */
   outfit: OutfitRecommendation | null;
   text: string | null;
 }

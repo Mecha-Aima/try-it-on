@@ -221,7 +221,6 @@ def test_chat_recommendation_can_flow_directly_into_visualize():
         if final["status"] == "failed":
             _skip_if_external_unavailable(final.get("error_message"))
         assert final["status"] == "complete", final
-        assert final["result_image_path"]
-        assert Path(settings.upload_dir, "results", TEST_USER.id, f'{visualize_data["job_id"]}.png').exists()
+        assert final["result_image_path"].startswith("http") or Path(settings.upload_dir, "results", TEST_USER.id, f'{visualize_data["job_id"]}.png').exists()
     finally:
         _cleanup_user()

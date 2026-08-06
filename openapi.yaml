@@ -202,6 +202,107 @@ paths:
           $ref: "#/components/responses/NotFoundError"
 
   # ── Chat / Recommendation ─────────────────────────────────────────────────────
+  /chat/threads:
+    get:
+      operationId: chat_list_threads
+      summary: List past chat threads for the current user
+      tags: [chat]
+      responses:
+        "200":
+          description: List of chat threads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThreadListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+    post:
+      operationId: chat_create_thread
+      summary: Create a new chat thread session
+      tags: [chat]
+      responses:
+        "201":
+          description: Created chat thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThreadOut"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /chat/threads/{thread_id}:
+    get:
+      operationId: chat_get_thread
+      summary: Get thread details and message history
+      tags: [chat]
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Thread details and history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThreadDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+    delete:
+      operationId: chat_delete_thread
+      summary: Delete a chat thread and all its messages
+      tags: [chat]
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Thread deleted
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /chat/upload-attachment:
+    post:
+      operationId: chat_upload_attachment
+      summary: Upload an external clothing image to attach to a chat prompt
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Attachment uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAttachmentResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
   /chat/message:
     post:
       operationId: chat_send_message
@@ -674,6 +775,36 @@ components:
           type: integer
 
     # ── Chat / Recommendation ────────────────────────────────────────────────────
+    ChatThreadOut:
+      type: object
+      required: [id, user_id, title, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+        title:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        snippet:
+          type: string
+          nullable: true
+
+    ChatThreadListResponse:
+      type: object
+      required: [threads]
+      properties:
+        threads:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatThreadOut"
+
     ChatMessageRequest:
       type: object
       required: [message]
@@ -683,6 +814,18 @@ components:
           minLength: 1
           maxLength: 500
           description: User's natural-language styling prompt
+        thread_id:
+          type: string
+          format: uuid
+          nullable: true
+        anchor_item_id:
+          type: string
+          format: uuid
+          nullable: true
+        attachment_image_path:
+          type: string
+          maxLength: 500
+          nullable: true
 
     OutfitItem:
       type: object
@@ -710,10 +853,56 @@ components:
           minItems: 1
           maxItems: 4
 
+    ChatMessageOut:
+      type: object
+      required: [id, thread_id, role, content, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        thread_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        attachment_image_path:
+          type: string
+          nullable: true
+        outfit:
+          $ref: "#/components/schemas/OutfitRecommendation"
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ChatThreadDetailResponse:
+      type: object
+      required: [thread, messages]
+      properties:
+        thread:
+          $ref: "#/components/schemas/ChatThreadOut"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessageOut"
+
+    ChatAttachmentResponse:
+      type: object
+      required: [attachment_image_path]
+      properties:
+        attachment_image_path:
+          type: string
+
     ChatMessageResponse:
       type: object
-      required: [message_id, role, outfit]
+      required: [thread_id, message_id, role, outfit]
       properties:
+        thread_id:
+          type: string
+          format: uuid
         message_id:
           type: string
           format: uuid
@@ -721,14 +910,12 @@ components:
           type: string
           enum: [assistant]
         outfit:
-          # Nullable since Phase 2: null in the no-match case (wardrobe has no
-          # usable items for the query). `text` carries the explanation then.
           $ref: "#/components/schemas/OutfitRecommendation"
           nullable: true
         text:
           type: string
           nullable: true
-          description: Optional natural-language commentary; carries the no-match explanation when outfit is null
+          description: Optional natural-language commentary; carries the response or no-match explanation
 
     AnchorMatchRequest:
       type: object
