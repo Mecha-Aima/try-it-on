@@ -107,14 +107,21 @@ export async function deleteWardrobeItem(itemId: string): Promise<void> {
   if (!response.ok && response.status !== 204) throw await parseApiError(response);
 }
 
-export function wardrobeImageUrl(imagePath: string): string {
+export function wardrobeImageUrl(imagePath: string, version?: string | null): string {
+  const appendVersion = (urlString: string) => {
+    if (!version) return urlString;
+    const url = new URL(urlString);
+    url.searchParams.set("v", version);
+    return url.toString();
+  };
+
   if (imagePath.startsWith("http") || imagePath.startsWith("blob:") || imagePath.startsWith("data:")) {
-    return imagePath;
+    return appendVersion(imagePath);
   }
 
   const normalized = imagePath.replaceAll("\\", "/");
   const uploadsIndex = normalized.indexOf("uploads/");
   const publicPath = uploadsIndex >= 0 ? normalized.slice(uploadsIndex) : normalized.replace(/^\.?\//, "");
 
-  return new URL(`/${publicPath}`, API_BASE_URL).toString();
+  return appendVersion(new URL(`/${publicPath}`, API_BASE_URL).toString());
 }

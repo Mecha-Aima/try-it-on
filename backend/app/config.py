@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     # HuggingFace token for hosted inference API
     hf_token: str = ""
 
+    # Optional object-detection fallback for side-by-side/hanger product photos.
+    # Disabled by default so normal dev/test runs do not download detector weights.
+    enable_object_detector: bool = False
+    object_detector_model: str = "IDEA-Research/grounding-dino-tiny"
+    object_detector_threshold: float = 0.30
+
     # Phase 3: CatVTON hosted Space settings
     catvton_space_id: str = "zhengchong/CatVTON"
     catvton_api_name: str = "/submit_function"

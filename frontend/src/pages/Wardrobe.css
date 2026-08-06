@@ -369,7 +369,7 @@
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .wardrobe-status {
@@ -474,7 +474,7 @@
 .wardrobe-detail-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .wardrobe-detail-info h2 {
