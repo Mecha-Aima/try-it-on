@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     # HuggingFace token for hosted inference API
     hf_token: str = ""
 
+    # Phase 3: CatVTON hosted Space settings
+    catvton_space_id: str = "zhengchong/CatVTON"
+    catvton_api_name: str = "/submit_function_p2p"
+    catvton_num_inference_steps: int = 35
+    catvton_guidance_scale: float = 2.5
+    catvton_seed: int = 42
+    catvton_timeout_seconds: int = 180
+
 
 settings = Settings()
 

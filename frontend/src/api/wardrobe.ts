@@ -8,7 +8,7 @@ import type {
   WardrobeUploadResponse,
 } from "../types/api";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
 type SessionData = {
   access_token?: string;
@@ -27,7 +27,7 @@ interface ListWardrobeParams {
   offset?: number;
 }
 
-async function getAuthHeader(): Promise<HeadersInit> {
+export async function getAuthHeader(): Promise<HeadersInit> {
   const result = (await authClient.getSession()) as { data?: SessionData | null };
   const session = result.data;
   const token =
@@ -40,7 +40,7 @@ async function getAuthHeader(): Promise<HeadersInit> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function parseApiError(response: Response): Promise<Error> {
+export async function parseApiError(response: Response): Promise<Error> {
   try {
     const body = await response.json();
     const message = body?.error?.message || body?.detail?.error?.message || response.statusText;

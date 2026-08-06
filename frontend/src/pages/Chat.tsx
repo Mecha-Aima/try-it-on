@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { anchorMatch, sendChatMessage } from "../api/chat";
+import { createSavedLook } from "../api/saved";
 import { listWardrobeItems, wardrobeImageUrl } from "../api/wardrobe";
 import type { OutfitItem, WardrobeItemOut } from "../types/api";
 
@@ -20,6 +21,8 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savingLookId, setSavingLookId] = useState<string | null>(null);
+  const [savedLookMessageId, setSavedLookMessageId] = useState<string | null>(null);
 
   // Anchor (item-anchored matching) state
   const [anchorItem, setAnchorItem] = useState<WardrobeItemOut | null>(null);
@@ -114,6 +117,26 @@ export default function Chat() {
     }
   };
 
+  const handleSaveLook = async (message: ChatMessage) => {
+    if (!message.outfit) return;
+    const suggestedName = window.prompt("Name this saved look", message.outfit.title);
+    if (!suggestedName || !suggestedName.trim()) return;
+
+    setSavingLookId(message.id);
+    setError(null);
+    try {
+      await createSavedLook({
+        name: suggestedName.trim(),
+        outfit_item_ids: message.outfit.items.map((item) => item.item_id),
+      });
+      setSavedLookMessageId(message.id);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Couldn't save this look.");
+    } finally {
+      setSavingLookId(null);
+    }
+  };
+
   return (
     <main className="page-surface chat-page">
       <aside className="chat-sidebar">
@@ -169,6 +192,14 @@ export default function Chat() {
                     >
                       Visualize Outfit
                     </Link>
+                    <button
+                      className="btn"
+                      disabled={savingLookId === message.id}
+                      type="button"
+                      onClick={() => void handleSaveLook(message)}
+                    >
+                      {savedLookMessageId === message.id ? "Saved Look ✓" : savingLookId === message.id ? "Saving…" : "Save Look"}
+                    </button>
                   </div>
                 ) : null}
               </div>

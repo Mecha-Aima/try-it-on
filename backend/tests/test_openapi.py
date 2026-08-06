@@ -39,6 +39,9 @@ def test_openapi_yaml_has_required_paths():
         "/avatar",
         "/visualize",
         "/visualize/{job_id}",
+        "/saved-looks",
+        "/saved-looks/{saved_look_id}",
+        "/users/me/preferences",
     }
     missing = required_paths - paths
     assert not missing, f"Missing paths in openapi.yaml: {missing}"
@@ -95,6 +98,9 @@ def test_fastapi_openapi_json_has_required_paths():
         "/chat/anchor",
         "/visualize",
         "/visualize/{job_id}",
+        "/saved-looks",
+        "/saved-looks/{saved_look_id}",
+        "/users/me/preferences",
     }
     missing = required_paths - paths
     assert not missing, f"FastAPI schema missing paths: {missing}"

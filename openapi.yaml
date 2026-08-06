@@ -367,6 +367,104 @@ paths:
         "404":
           $ref: "#/components/responses/NotFoundError"
 
+  # ── Saved Looks ─────────────────────────────────────────────────────────────
+  /saved-looks:
+    get:
+      operationId: saved_looks_list
+      summary: List the current user's saved looks
+      tags: [saved-looks]
+      responses:
+        "200":
+          description: Saved looks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedLookListResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+    post:
+      operationId: saved_looks_create
+      summary: Save an outfit for later
+      tags: [saved-looks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedLookCreateRequest"
+      responses:
+        "201":
+          description: Saved look created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedLookOut"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /saved-looks/{saved_look_id}:
+    delete:
+      operationId: saved_looks_delete
+      summary: Delete a saved look
+      tags: [saved-looks]
+      parameters:
+        - name: saved_look_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Saved look deleted
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  # ── User Preferences ────────────────────────────────────────────────────────
+  /users/me/preferences:
+    get:
+      operationId: preferences_get
+      summary: Get the current user's saved style preferences
+      tags: [preferences]
+      responses:
+        "200":
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPreferencesOut"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+    put:
+      operationId: preferences_put
+      summary: Update the current user's style preferences
+      tags: [preferences]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPreferencesUpdateRequest"
+      responses:
+        "200":
+          description: Updated user preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPreferencesOut"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
 # ── Components ─────────────────────────────────────────────────────────────────
 components:
   securitySchemes:
@@ -717,4 +815,92 @@ components:
         error_message:
           type: string
           nullable: true
+
+    SavedLookCreateRequest:
+      type: object
+      required: [name, outfit_item_ids]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        outfit_item_ids:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: string
+            format: uuid
+
+    SavedLookOut:
+      type: object
+      required: [id, user_id, name, created_at, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+        name:
+          type: string
+        cover_image_path:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WardrobeItemOut"
+
+    SavedLookListResponse:
+      type: object
+      required: [saved_looks]
+      properties:
+        saved_looks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SavedLookOut"
+
+    UserPreferencesOut:
+      type: object
+      required: [style_archetypes, favorite_colors, preferred_occasions]
+      properties:
+        style_archetypes:
+          type: array
+          items:
+            type: string
+        favorite_colors:
+          type: array
+          items:
+            type: string
+        preferred_occasions:
+          type: array
+          items:
+            type: string
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    UserPreferencesUpdateRequest:
+      type: object
+      required: [style_archetypes, favorite_colors, preferred_occasions]
+      properties:
+        style_archetypes:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        favorite_colors:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+        preferred_occasions:
+          type: array
+          maxItems: 20
+          items:
+            type: string
           description: Human-readable failure reason (set when status=failed)

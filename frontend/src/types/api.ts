@@ -142,3 +142,38 @@ export interface VisualizeResponse {
   result_image_path: string | null;
   error_message: string | null;
 }
+
+// ── Saved Looks ──────────────────────────────────────────────────────────────
+
+export interface SavedLookCreateRequest {
+  name: string;
+  outfit_item_ids: string[];
+}
+
+export interface SavedLookOut {
+  id: string;
+  user_id: string;
+  name: string;
+  cover_image_path: string | null;
+  created_at: string;
+  items: WardrobeItemOut[];
+}
+
+export interface SavedLookListResponse {
+  saved_looks: SavedLookOut[];
+}
+
+// ── User Preferences ─────────────────────────────────────────────────────────
+
+export interface UserPreferencesOut {
+  style_archetypes: string[];
+  favorite_colors: string[];
+  preferred_occasions: string[];
+  updated_at: string | null;
+}
+
+export interface UserPreferencesUpdateRequest {
+  style_archetypes: string[];
+  favorite_colors: string[];
+  preferred_occasions: string[];
+}
