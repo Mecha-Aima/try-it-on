@@ -6,38 +6,32 @@ import { authClient } from "../auth";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
-type SessionData = {
-  access_token?: string;
-  accessToken?: string;
-  token?: string;
-  session?: {
-    access_token?: string;
-    accessToken?: string;
-  };
-};
-
 async function getAuthHeader(): Promise<HeadersInit> {
-  const result = (await authClient.getSession()) as { data?: SessionData | null };
-  const session = result.data;
-  const token =
-    session?.access_token ||
-    session?.accessToken ||
-    session?.token ||
-    session?.session?.access_token ||
-    session?.session?.accessToken;
-
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  try {
+    const token = await (authClient as { getJWTToken?: () => Promise<string | null> }).getJWTToken?.();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    // getJWTToken throws AuthApiError: HTTP 404 Not Found when no session exists.
+    // Catch cleanly so request proceeds without Bearer token instead of throwing 404.
+    return {};
+  }
 }
 
 async function parseApiError(response: Response): Promise<Error> {
   try {
     const body = await response.json();
-    const message = body?.error?.message || body?.detail?.error?.message || response.statusText;
+    const message =
+      (typeof body?.detail === "string" ? body.detail : null) ||
+      body?.error?.message ||
+      body?.detail?.error?.message ||
+      response.statusText ||
+      `HTTP ${response.status}`;
     return new Error(message);
   } catch {
-    return new Error(response.statusText);
+    return new Error(response.statusText || `HTTP ${response.status}`);
   }
 }
+
 
 /** Send a styling prompt; returns the assistant message with an outfit card or a no-match text. */
 export async function sendChatMessage(message: string): Promise<ChatMessageResponse> {

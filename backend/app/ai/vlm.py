@@ -1,9 +1,9 @@
-"""Real prompt-enhancement service backed by a hosted VLM (Qwen2-VL-2B-Instruct).
+"""Real prompt-enhancement service backed by OpenRouter / Hugging Face hosted VLM.
 
-Calls the Hugging Face Inference Providers chat-completion API with the raw user
-message and expects a strict JSON contract back. Any transport failure or
-malformed model output falls back to the keyword-matching stub so the chat
-pipeline never hard-fails on a model outage.
+Calls OpenRouter (or Hugging Face Inference Providers) chat-completion API with the raw
+user message and expects a strict JSON contract back. Any transport failure, quota limit,
+or malformed model output falls back to the keyword-matching stub so the chat pipeline
+never hard-fails on a model outage.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import requests
 
 from huggingface_hub import InferenceClient
 
@@ -19,7 +20,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-_MODEL_ID = "Qwen/Qwen2-VL-2B-Instruct"
+_DEFAULT_MODEL_ID = "qwen/qwen-2.5-7b-instruct"
 _VALID_OCCASIONS = {"work", "casual", "formal", "party", "sport"}
 _VALID_INTENTS = {"full_outfit", "anchor_match"}
 
@@ -36,39 +37,75 @@ item they already own. Pick at most 2 occasions. Do not invent items they must b
 
 
 class RealPromptEnhancerService(PromptEnhancerService):
-    """VLM-backed prompt enhancer with graceful degradation to the stub."""
+    """VLM-backed prompt enhancer supporting OpenRouter and HF with graceful stub degradation."""
 
-    def __init__(self, model_id: str = _MODEL_ID) -> None:
-        self._client = InferenceClient(token=settings.hf_token or None)
-        self._model_id = model_id
+    def __init__(self, model_id: str | None = None) -> None:
+        self._model_id = model_id or settings.openrouter_model or _DEFAULT_MODEL_ID
+        self._hf_client = InferenceClient(token=settings.hf_token or None)
         self._fallback: PromptEnhancerService | None = None
 
+    def _call_openrouter(self, user_text: str) -> str:
+        """Query OpenRouter API for structured prompt enhancement."""
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {settings.openrouter_api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "http://localhost:8000",
+            "X-Title": "Try-It-On",
+        }
+        payload = {
+            "model": self._model_id,
+            "messages": [
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_text},
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 200,
+            "temperature": 0.2,
+        }
+        resp = requests.post(url, json=payload, headers=headers, timeout=12)
+        if resp.status_code != 200:
+            raise RuntimeError(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
+        data = resp.json()
+        choices = data.get("choices") or []
+        if not choices:
+            raise ValueError(f"OpenRouter response missing choices: {data}")
+        return choices[0].get("message", {}).get("content") or ""
+
     def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        """Enhance *user_text* via the hosted VLM; fall back to the stub on failure.
+        """Enhance *user_text* via OpenRouter or HF hosted VLM; fall back to stub on failure.
 
         Returns:
             EnhancedPrompt with search_query, intent (full_outfit|anchor_match),
             and occasion constraints — always a valid contract shape.
         """
         try:
-            response = self._client.chat_completion(
-                model=self._model_id,
-                messages=[
-                    {"role": "system", "content": _SYSTEM_PROMPT},
-                    {"role": "user", "content": user_text},
-                ],
-                max_tokens=200,
-            )
-            raw = response.choices[0].message.content or ""
-            return _parse_vlm_output(raw, user_text)
+            if settings.openrouter_api_key:
+                raw = self._call_openrouter(user_text)
+            else:
+                response = self._hf_client.chat_completion(
+                    model=self._model_id,
+                    messages=[
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": user_text},
+                    ],
+                    max_tokens=200,
+                )
+                raw = response.choices[0].message.content or ""
+
+            logger.info("VLM raw output: %r", raw)
+            enhanced = _parse_vlm_output(raw, user_text)
+            logger.info("VLM enhanced prompt: %s", enhanced)
+            return enhanced
         except Exception as exc:
-            logger.warning("VLM enhance_prompt failed (%s); using stub fallback", exc)
-            # Imported here to avoid a circular import: stubs.py builds this service.
+            logger.warning("VLM enhance_prompt failed (%s: %s); using stub fallback", type(exc).__name__, exc)
             if self._fallback is None:
                 from app.ai.stubs import StubPromptEnhancerService
 
                 self._fallback = StubPromptEnhancerService()
-            return self._fallback.enhance_prompt(user_text)
+            fallback_result = self._fallback.enhance_prompt(user_text)
+            logger.info("Stub fallback enhanced prompt: %s", fallback_result)
+            return fallback_result
 
 
 def _parse_vlm_output(raw: str, user_text: str) -> EnhancedPrompt:
