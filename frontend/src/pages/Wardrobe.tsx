@@ -44,22 +44,39 @@ export default function Wardrobe() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setLoadError(null);
     try {
       const res = await listWardrobeItems();
       setItems(res.items);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Failed to load wardrobe");
+      if (showLoading) {
+        setLoadError(error instanceof Error ? error.message : "Failed to load wardrobe");
+      }
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
+    void refresh(true);
   }, [refresh]);
+
+  const hasProcessingItems = useMemo(
+    () => items.some((item) => item.status === "processing"),
+    [items],
+  );
+
+  useEffect(() => {
+    if (!hasProcessingItems) return;
+
+    const intervalId = setInterval(() => {
+      void refresh(false);
+    }, 3000);
+
+    return () => clearInterval(intervalId);
+  }, [hasProcessingItems, refresh]);
 
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
 

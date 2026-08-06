@@ -209,11 +209,11 @@ def list_items(
 
     if category is not None:
         conditions.append("category = %s")
-        params.append(category.value)
+        params.append(category.value if hasattr(category, "value") else str(category))
 
     if occasion is not None:
         conditions.append("%s = ANY(occasion_tags)")
-        params.append(occasion.value)
+        params.append(occasion.value if hasattr(occasion, "value") else str(occasion))
 
     where = " AND ".join(conditions)
 

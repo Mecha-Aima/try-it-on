@@ -1,17 +1,37 @@
 import { authClient } from "../auth";
 import { WARDROBE } from "../prototypeData";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 export default function Auth() {
+  const navigate = useNavigate();
   const heroCards = [WARDROBE[0], WARDROBE[5]];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   const handleEmailSignIn = async () => {
-    await authClient.signIn.email({
-      email,
-      password,
-    });
+    setError(null);
+    try {
+      const res = await authClient.signIn.email({
+        email,
+        password,
+      });
+      if (res?.error) {
+        const signUpRes = await authClient.signUp.email({
+          email,
+          password,
+          name: email.split("@")[0],
+        });
+        if (signUpRes?.error) {
+          setError(signUpRes.error.message || res.error.message || "Authentication failed");
+          return;
+        }
+      }
+      navigate("/");
+    } catch (err: any) {
+      setError(err.message || "Authentication failed");
+    }
   };
 
   const handleSocialSignIn = async (provider: "google" | "apple" | "microsoft") => {
@@ -73,6 +93,7 @@ export default function Auth() {
               <button className="btn" type="button" disabled={!email || !password} onClick={handleEmailSignIn}>
                 Continue with Email
               </button>
+              {error && <p style={{ color: "#ef4444", marginTop: "8px", fontSize: "14px" }}>{error}</p>}
             </div>
           </div>
         </div>

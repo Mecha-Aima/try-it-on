@@ -10,6 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
 from app.auth_utils import verify_token
+from app.config import settings
 from app.db.neon import get_connection
 from app.models.schemas import UserOut
 
@@ -17,12 +18,14 @@ from datetime import datetime, timezone
 
 _bearer = HTTPBearer(auto_error=False)
 
-_DEV_USER = UserOut(
-    id="5ffb1c52-7bd5-4bf9-9ba5-2f3556a0e2c3",
-    email="aimo.malik77@gmail.com",
-    display_name="Aimen Ameer Malik",
-    created_at=datetime(2026, 8, 6, 3, 34, 56, tzinfo=timezone.utc),
-)
+def _get_dev_user() -> UserOut:
+    dev_id = settings.dev_user_id or "dev-user-default"
+    return UserOut(
+        id=dev_id,
+        email=f"{dev_id}@example.com",
+        display_name=f"Dev ({dev_id})",
+        created_at=datetime(2026, 8, 6, 3, 34, 56, tzinfo=timezone.utc),
+    )
 
 
 def get_current_user(
@@ -30,12 +33,12 @@ def get_current_user(
 ) -> UserOut:
     """Verify the Bearer JWT from NeonDB Auth; fall back to dev user if unauthenticated."""
     if not credentials or not credentials.credentials:
-        return _DEV_USER
+        return _get_dev_user()
 
     try:
         user_id = verify_token(credentials.credentials)
     except (JWTError, Exception):
-        return _DEV_USER
+        return _get_dev_user()
 
     try:
         with get_connection() as conn:
@@ -72,7 +75,7 @@ def get_current_user(
     except Exception:
         pass
 
-    return _DEV_USER
+    return _get_dev_user()
 
 
 CurrentUser = Annotated[UserOut, Depends(get_current_user)]

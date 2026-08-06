@@ -152,14 +152,14 @@ class TryOnService(Protocol):
     def generate_tryon(
         self,
         avatar_image: bytes,
-        outfit_images: list[bytes],
+        outfit_images: list[bytes | tuple[bytes, str]],
     ) -> bytes:
         """Composite *outfit_images* onto *avatar_image* via CatVTON.
 
         Args:
             avatar_image: JPEG/PNG bytes of the user's full-body photo.
-            outfit_images: List of JPEG/PNG bytes for each outfit garment
-                (1–4 items, ordered top → bottom → shoes → accessory).
+            outfit_images: List of garment items, where each item is image bytes
+                or a tuple of (image_bytes, category_string).
 
         Returns:
             JPEG/PNG bytes of the generated try-on image.
