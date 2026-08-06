@@ -211,3 +211,38 @@ def test_saved_looks_preferences_migration_adds_tables():
             )
             pref_columns = {row[0] for row in cur.fetchall()}
         assert {"user_id", "style_archetypes", "favorite_colors", "preferred_occasions", "updated_at"}.issubset(pref_columns)
+
+
+CHAT_THREADS_MIGRATION_PATH = Path(__file__).parent.parent / "app" / "db" / "migrations" / "006_chat_threads.sql"
+
+
+def test_chat_threads_migration_file_exists():
+    assert CHAT_THREADS_MIGRATION_PATH.exists(), f"Migration file not found at {CHAT_THREADS_MIGRATION_PATH}"
+
+
+def test_chat_threads_migration_adds_tables_and_columns():
+    """Apply 006_chat_threads.sql and verify chat_threads table and chat_messages columns exist."""
+    base_sql = MIGRATION_PATH.read_text()
+    threads_sql = CHAT_THREADS_MIGRATION_PATH.read_text()
+
+    with psycopg2.connect(DATABASE_URL) as conn:
+        with conn.cursor() as cur:
+            cur.execute(base_sql)
+            cur.execute(threads_sql)
+        conn.commit()
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", ("public.chat_threads",))
+            result = cur.fetchone()[0]
+            assert result is not None, "Table 'chat_threads' was not created"
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'chat_messages'
+                """,
+            )
+            msg_columns = {row[0] for row in cur.fetchall()}
+        assert {"thread_id", "attachment_image_path"}.issubset(msg_columns)
+

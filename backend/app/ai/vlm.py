@@ -24,16 +24,22 @@ _DEFAULT_MODEL_ID = "qwen/qwen-2.5-7b-instruct"
 _VALID_OCCASIONS = {"work", "casual", "formal", "party", "sport"}
 _VALID_INTENTS = {"full_outfit", "anchor_match"}
 
-_SYSTEM_PROMPT = """You are the query planner for a fashion wardrobe search engine.
-Rewrite the user's styling request into a search query over THEIR OWN closet.
+_SYSTEM_PROMPT = """You are the AI Fashion Stylist Agent for a personal wardrobe application.
+Analyze the user's message, recent chat history, and any attached image details.
+Decide the appropriate action:
+1. "recommend_outfit": The user is asking for outfit suggestions, styling ideas for an occasion, what to wear, or how to dress (e.g., "help me dress for work", "suggest a party outfit", "what should I wear"). Rewrite their request into a search query over their closet.
+2. "anchor_match": The user wants items from their closet that pair with a specific item or attached image.
+3. "chat": The user is asking general fashion knowledge questions without wanting outfit recommendations from their closet (e.g. "what colors match green?", "is linen good for summer?", "hi"). Provide a direct answer in `reply_text`.
+
 Respond with a single JSON object and nothing else:
 {
+  "action": "recommend_outfit" | "anchor_match" | "chat",
+  "reply_text": "helpful natural conversational prelude or fashion advice",
   "search_query": "detailed fashion-domain description of the outfit needed (garment types, style, formality, colors)",
-  "intent": "full_outfit" or "anchor_match",
+  "intent": "full_outfit" | "anchor_match",
   "constraints": {"occasions": ["work|casual|formal|party|sport"]}
 }
-Use intent "anchor_match" only when the user wants items to pair with one specific
-item they already own. Pick at most 2 occasions. Do not invent items they must buy."""
+Pick at most 2 occasions."""
 
 
 class RealPromptEnhancerService(PromptEnhancerService):
@@ -44,8 +50,8 @@ class RealPromptEnhancerService(PromptEnhancerService):
         self._hf_client = InferenceClient(token=settings.hf_token or None)
         self._fallback: PromptEnhancerService | None = None
 
-    def _call_openrouter(self, user_text: str) -> str:
-        """Query OpenRouter API for structured prompt enhancement."""
+    def _call_openrouter(self, messages: list[dict[str, str]]) -> str:
+        """Query OpenRouter API for structured prompt enhancement and agent routing."""
         url = "https://openrouter.ai/api/v1/chat/completions"
         headers = {
             "Authorization": f"Bearer {settings.openrouter_api_key}",
@@ -55,13 +61,10 @@ class RealPromptEnhancerService(PromptEnhancerService):
         }
         payload = {
             "model": self._model_id,
-            "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_text},
-            ],
+            "messages": messages,
             "response_format": {"type": "json_object"},
-            "max_tokens": 200,
-            "temperature": 0.2,
+            "max_tokens": 350,
+            "temperature": 0.3,
         }
         resp = requests.post(url, json=payload, headers=headers, timeout=12)
         if resp.status_code != 200:
@@ -72,24 +75,39 @@ class RealPromptEnhancerService(PromptEnhancerService):
             raise ValueError(f"OpenRouter response missing choices: {data}")
         return choices[0].get("message", {}).get("content") or ""
 
-    def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        """Enhance *user_text* via OpenRouter or HF hosted VLM; fall back to stub on failure.
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        """Enhance *user_text* with history via OpenRouter or HF hosted VLM; fall back to stub on failure.
 
         Returns:
-            EnhancedPrompt with search_query, intent (full_outfit|anchor_match),
-            and occasion constraints — always a valid contract shape.
+            EnhancedPrompt with action, reply_text, search_query, intent, and occasion constraints.
         """
         try:
+            full_prompt = user_text
+            if attached_image_description:
+                full_prompt = f"{user_text}\n[Attached item/image info: {attached_image_description}]"
+
+            formatted_messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+            if history:
+                for msg in history[-10:]:
+                    role = msg.get("role", "user")
+                    content = msg.get("content", "")
+                    if role in ("user", "assistant") and content:
+                        formatted_messages.append({"role": role, "content": content})
+
+            formatted_messages.append({"role": "user", "content": full_prompt})
+
             if settings.openrouter_api_key:
-                raw = self._call_openrouter(user_text)
+                raw = self._call_openrouter(formatted_messages)
             else:
                 response = self._hf_client.chat_completion(
                     model=self._model_id,
-                    messages=[
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": user_text},
-                    ],
-                    max_tokens=200,
+                    messages=formatted_messages,
+                    max_tokens=350,
                 )
                 raw = response.choices[0].message.content or ""
 
@@ -103,7 +121,9 @@ class RealPromptEnhancerService(PromptEnhancerService):
                 from app.ai.stubs import StubPromptEnhancerService
 
                 self._fallback = StubPromptEnhancerService()
-            fallback_result = self._fallback.enhance_prompt(user_text)
+            fallback_result = self._fallback.enhance_prompt(
+                user_text, history=history, attached_image_description=attached_image_description
+            )
             logger.info("Stub fallback enhanced prompt: %s", fallback_result)
             return fallback_result
 
@@ -120,16 +140,24 @@ def _parse_vlm_output(raw: str, user_text: str) -> EnhancedPrompt:
 
     data = json.loads(match.group(0))
 
+    action = str(data.get("action") or "recommend_outfit").strip().lower()
+    if action not in ("chat", "recommend_outfit", "anchor_match"):
+        action = "recommend_outfit"
+
+    reply_text = str(data.get("reply_text") or "").strip()
     search_query = str(data.get("search_query") or user_text).strip()
     intent = data.get("intent")
     if intent not in _VALID_INTENTS:
-        intent = "full_outfit"
+        intent = "anchor_match" if action == "anchor_match" else "full_outfit"
 
     raw_occasions = data.get("constraints", {}).get("occasions", [])
     occasions = [o for o in raw_occasions if o in _VALID_OCCASIONS][:2] or ["casual"]
 
     return EnhancedPrompt(
+        action=action,
+        reply_text=reply_text,
         search_query=search_query,
         intent=intent,
         constraints={"occasions": occasions},
     )
+

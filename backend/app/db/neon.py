@@ -47,9 +47,14 @@ def get_connection() -> Generator[psycopg2.extensions.connection, None, None]:
     conn = pool.getconn()
     try:
         yield conn
-        conn.commit()
+        if not conn.closed:
+            conn.commit()
     except Exception:
-        conn.rollback()
+        if not conn.closed:
+            conn.rollback()
         raise
     finally:
-        pool.putconn(conn)
+        if pool and not conn.closed:
+            pool.putconn(conn)
+        elif pool:
+            pool.putconn(conn, close=True)

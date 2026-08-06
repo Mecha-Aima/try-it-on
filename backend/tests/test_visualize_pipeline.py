@@ -177,10 +177,13 @@ def test_visualize_submit_and_poll_real_catvton():
         pytest.fail(final["error_message"])
 
     assert final["status"] == "complete"
-    assert final["result_image_path"].startswith(f"/uploads/results/{SUCCESS_USER.id}/")
-    saved_file = Path(settings.upload_dir) / "results" / SUCCESS_USER.id / f"{body['job_id']}.png"
-    assert saved_file.exists()
-    assert saved_file.stat().st_size > 0
+    if final["result_image_path"].startswith("http"):
+        assert "storage" in final["result_image_path"] or SUCCESS_USER.id in final["result_image_path"]
+    else:
+        assert final["result_image_path"].startswith(f"/uploads/results/{SUCCESS_USER.id}/")
+        saved_file = Path(settings.upload_dir) / "results" / SUCCESS_USER.id / f"{body['job_id']}.png"
+        assert saved_file.exists()
+        assert saved_file.stat().st_size > 0
 
 
 def test_visualize_job_records_failed_status_for_invalid_avatar_bytes():

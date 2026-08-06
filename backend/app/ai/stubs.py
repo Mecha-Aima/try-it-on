@@ -179,8 +179,13 @@ class StubPromptEnhancerService:
         "sport": "athletic sportswear activewear functional outfit",
     }
 
-    def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        """Classify intent and extract occasion constraints from *user_text*."""
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        """Classify intent and extract occasion constraints from *user_text* and optional context."""
         lower = user_text.lower()
 
         # Detect occasion from keywords
@@ -194,8 +199,14 @@ class StubPromptEnhancerService:
         is_anchor = any(
             phrase in lower
             for phrase in ("match this", "goes with", "pair with", "complement")
-        )
+        ) or bool(attached_image_description)
 
+        # Detect casual chat / fashion Q&A intent
+        is_casual_chat = any(
+            lower.startswith(p) for p in ("hi", "hello", "hey", "what is", "why", "tell me about", "tips for")
+        ) and not detected_occasion and not is_anchor
+
+        action = "chat" if is_casual_chat else ("anchor_match" if is_anchor else "recommend_outfit")
         intent = "anchor_match" if is_anchor else "full_outfit"
         occasion_list = [detected_occasion] if detected_occasion else ["casual"]
         search_query = self._OCCASION_QUERIES.get(
@@ -203,7 +214,15 @@ class StubPromptEnhancerService:
             f"stylish outfit for {user_text}",
         )
 
+        reply_text = (
+            "Fashion is all about self-expression! Let me know if you'd like an outfit recommendation from your wardrobe."
+            if action == "chat"
+            else f"I've selected some pieces from your wardrobe for {occasion_list[0]} style."
+        )
+
         return EnhancedPrompt(
+            action=action,
+            reply_text=reply_text,
             search_query=search_query,
             intent=intent,
             constraints={"occasions": occasion_list},
@@ -294,8 +313,15 @@ class _LazyPromptEnhancerService:
             self._service = _build_prompt_enhancer()
         return self._service
 
-    def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        return self._get_service().enhance_prompt(user_text)
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        return self._get_service().enhance_prompt(
+            user_text, history=history, attached_image_description=attached_image_description
+        )
 
 
 segmentation_service: SegmentationService = _LazySegmentationService()
