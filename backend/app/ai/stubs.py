@@ -219,7 +219,7 @@ class StubTryOnService:
     def generate_tryon(
         self,
         avatar_image: bytes,
-        outfit_images: list[bytes],
+        outfit_images: list[bytes | tuple[bytes, str]],
     ) -> bytes:
         """Return a minimal valid PNG as the stub try-on result.
 
@@ -258,7 +258,7 @@ class _LazyTryOnService:
             self._service = RealTryOnService()
         return self._service
 
-    def generate_tryon(self, avatar_image: bytes, outfit_images: list[bytes]) -> bytes:
+    def generate_tryon(self, avatar_image: bytes, outfit_images: list[bytes | tuple[bytes, str]]) -> bytes:
         return self._get_service().generate_tryon(avatar_image, outfit_images)
 
 

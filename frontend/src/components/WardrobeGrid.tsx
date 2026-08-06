@@ -58,7 +58,7 @@ export function WardrobeGrid({
   return (
     <section className="wardrobe-panel wardrobe-grid-panel" aria-labelledby="wardrobe-grid-title">
       <div className="wardrobe-toolbar">
-        <label className="wardrobe-search">
+        <div className="wardrobe-search">
           <span aria-hidden="true">⌕</span>
           <input
             type="search"
@@ -66,10 +66,30 @@ export function WardrobeGrid({
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
           />
-        </label>
-        <button className="wardrobe-ghost-button" type="button" onClick={onReset}>
-          Refresh wardrobe
-        </button>
+          <button
+            className="wardrobe-refresh-button"
+            type="button"
+            onClick={onReset}
+            title="Refresh wardrobe"
+            aria-label="Refresh wardrobe"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 21h5v-5" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div className="wardrobe-chip-row" aria-label="Category filters">

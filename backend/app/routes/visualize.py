@@ -190,11 +190,11 @@ def _fetch_image_bytes(path_or_url: str) -> bytes:
 def _run_visualize_job(*, job_id: str, user_id: str, avatar_path: str, outfit_rows: list[_OutfitRow]) -> None:
     try:
         avatar_bytes = _fetch_image_bytes(avatar_path)
-        outfit_bytes = [_fetch_image_bytes(row["image_path"]) for row in outfit_rows]
+        outfit_items = [(_fetch_image_bytes(row["image_path"]), row["category"] or "top") for row in outfit_rows]
         result_bytes = call_with_retry(
             tryon_service.generate_tryon,
             avatar_bytes,
-            outfit_bytes,
+            outfit_items,
             max_retries=2,
             initial_delay=1.0,
         )

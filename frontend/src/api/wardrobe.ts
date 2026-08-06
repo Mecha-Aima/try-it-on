@@ -19,11 +19,11 @@ interface ListWardrobeParams {
 
 export async function getAuthHeader(): Promise<HeadersInit> {
   try {
-    const token = await (authClient as { getJWTToken?: () => Promise<string | null> }).getJWTToken?.();
+    const res = await authClient.token();
+    const token = res?.data?.token || (res as any)?.token;
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch {
-    // getJWTToken throws AuthApiError: HTTP 404 Not Found when no session exists.
-    // Catch cleanly so request proceeds without Bearer token instead of throwing 404.
+    // Return empty headers if no token/session exists so dev fallback works gracefully
     return {};
   }
 }

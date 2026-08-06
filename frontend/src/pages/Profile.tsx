@@ -36,7 +36,15 @@ export default function Profile() {
 
   useEffect(() => {
     authClient.getSession().then((res) => {
-      if (res.data?.user) setUser(res.data.user);
+      if (res.data?.user) {
+        setUser(res.data.user);
+      } else {
+        setUser({
+          id: "5ffb1c52-7bd5-4bf9-9ba5-2f3556a0e2c3",
+          email: "aimo.malik77@gmail.com",
+          name: "Aimen Ameer Malik",
+        });
+      }
     });
   }, []);
 
@@ -91,7 +99,7 @@ export default function Profile() {
 
   const handleSignOut = async () => {
     await authClient.signOut();
-    window.location.href = "/";
+    window.location.href = "/auth";
   };
 
   const toggleStyle = (style: string) => {

@@ -46,6 +46,7 @@ export default function Home() {
       const user = (res as { data?: { user?: { name?: string | null; email?: string } } }).data?.user;
       if (user?.name) setUserName(user.name.split(" ")[0]);
       else if (user?.email) setUserName(user.email.split("@")[0]);
+      else setUserName("Aimen");
     });
   }, []);
 

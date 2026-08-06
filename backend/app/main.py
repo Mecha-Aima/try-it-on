@@ -17,10 +17,16 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# CORS — allow all origins in development; lock down in production.
+# CORS — allow local development origins with credentials enabled
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

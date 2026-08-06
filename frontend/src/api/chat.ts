@@ -2,20 +2,7 @@ import type {
   AnchorMatchResponse,
   ChatMessageResponse,
 } from "../types/api";
-import { authClient } from "../auth";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-
-async function getAuthHeader(): Promise<HeadersInit> {
-  try {
-    const token = await (authClient as { getJWTToken?: () => Promise<string | null> }).getJWTToken?.();
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    // getJWTToken throws AuthApiError: HTTP 404 Not Found when no session exists.
-    // Catch cleanly so request proceeds without Bearer token instead of throwing 404.
-    return {};
-  }
-}
+import { API_BASE_URL, getAuthHeader } from "./wardrobe";
 
 async function parseApiError(response: Response): Promise<Error> {
   try {

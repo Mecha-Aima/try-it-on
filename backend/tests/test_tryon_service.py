@@ -55,12 +55,55 @@ def test_real_tryon_service_rejects_empty_inputs():
         service.generate_tryon(_GARMENT_TOP.read_bytes(), [])
 
 
+def test_real_tryon_filters_unsupported_shoes_and_accessories():
+    service = RealTryOnService()
+    avatar = b"avatar_bytes"
+    # Shoes and accessories should be filtered out, returning avatar unchanged
+    result = service.generate_tryon(avatar, [(b"shoe_bytes", "shoes"), (b"acc_bytes", "accessory")])
+    assert result == avatar
+
+
+def test_real_tryon_maps_categories_to_cloth_types(monkeypatch):
+    service = RealTryOnService()
+    calls = []
+
+    def mock_single(person_image, garment_image, cloth_type="upper"):
+        calls.append((garment_image, cloth_type))
+        return b"result_bytes"
+
+    monkeypatch.setattr(service, "_generate_single_garment_tryon", mock_single)
+
+    # Test separates: top + bottom + shoes (shoes filtered out)
+    outfit_items = [
+        (b"top_img", "top"),
+        (b"bottom_img", "bottom"),
+        (b"shoes_img", "shoes"),
+    ]
+    res = service.generate_tryon(b"avatar", outfit_items)
+    assert res == b"result_bytes"
+    assert len(calls) == 2
+    assert calls[0] == (b"top_img", "upper")
+    assert calls[1] == (b"bottom_img", "lower")
+
+    # Test dress: dress overrides top/bottom
+    calls.clear()
+    dress_items = [
+        (b"top_img", "top"),
+        (b"dress_img", "dress"),
+        (b"bottom_img", "bottom"),
+    ]
+    res_dress = service.generate_tryon(b"avatar", dress_items)
+    assert res_dress == b"result_bytes"
+    assert len(calls) == 1
+    assert calls[0] == (b"dress_img", "overall")
+
+
 def test_real_tryon_service_live_multi_garment():
     service = RealTryOnService()
     try:
         result = service.generate_tryon(
             _person_fixture_bytes(),
-            [_GARMENT_TOP.read_bytes(), _GARMENT_BOTTOM.read_bytes()],
+            [(_GARMENT_TOP.read_bytes(), "top"), (_GARMENT_BOTTOM.read_bytes(), "bottom")],
         )
     except Exception as exc:
         _skip_if_space_unreachable(exc)
@@ -69,3 +112,4 @@ def test_real_tryon_service_live_multi_garment():
     assert isinstance(result, bytes)
     assert len(result) > 0
     _assert_image_bytes(result)
+

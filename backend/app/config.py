@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # File storage — local fallback for development when S3 is not configured
     upload_dir: str = "./uploads"
 
+    # Dev user fallback ID for unauthenticated local development
+    dev_user_id: str = "dev-user-aimen"
+
     # Neon Object Storage (S3-compatible).
     # Credentials come from Neon Console → branch → Credentials (storage:read + storage:write).
     # Bucket must exist before first upload (neon buckets create wardrobe-images).
@@ -49,7 +52,7 @@ class Settings(BaseSettings):
 
     # Phase 3: CatVTON hosted Space settings
     catvton_space_id: str = "zhengchong/CatVTON"
-    catvton_api_name: str = "/submit_function_p2p"
+    catvton_api_name: str = "/submit_function"
     catvton_num_inference_steps: int = 35
     catvton_guidance_scale: float = 2.5
     catvton_seed: int = 42
