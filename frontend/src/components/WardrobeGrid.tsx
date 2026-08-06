@@ -22,6 +22,10 @@ const categories: Array<{ value: CategoryFilter; label: string }> = [
   { value: "dress", label: "Dresses" },
 ];
 
+function imageVersion(item: WardrobeItemOut): string {
+  return `${item.status}-${item.embedding_id ?? item.id}`;
+}
+
 function statusLabel(status: WardrobeItemOut["status"]): string {
   if (status === "processing") return "Processing…";
   if (status === "failed") return "Failed";
@@ -116,7 +120,7 @@ export function WardrobeGrid({
             <article className="wardrobe-card" key={item.id}>
               <button className="wardrobe-card-trigger" type="button" onClick={() => onSelect(item)}>
                 <div className="wardrobe-card-image">
-                  <img src={wardrobeImageUrl(item.image_path)} alt={item.name ?? item.category ?? "Wardrobe item"} />
+                  <img src={wardrobeImageUrl(item.image_path, imageVersion(item))} alt={item.name ?? item.category ?? "Wardrobe item"} />
                   <span className={statusClassName(item.status)}>
                     {statusLabel(item.status)}
                   </span>

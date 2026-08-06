@@ -10,6 +10,10 @@ type CategoryFilter = GarmentCategory | null | "all";
 const ALL_CATEGORIES: GarmentCategory[] = ["top", "bottom", "dress", "shoes", "accessory"];
 const ALL_OCCASIONS: OccasionTag[] = ["work", "casual", "formal", "party", "sport"];
 
+function imageVersion(item: WardrobeItemOut): string {
+  return `${item.status}-${item.embedding_id ?? item.id}`;
+}
+
 interface EditDraft {
   id: string;
   name: string;
@@ -214,7 +218,7 @@ export default function Wardrobe() {
             <section>
               <div className="wardrobe-detail-image">
                 <img
-                  src={wardrobeImageUrl(selectedItem.image_path)}
+                  src={wardrobeImageUrl(selectedItem.image_path, imageVersion(selectedItem))}
                   alt={selectedItem.name ?? selectedItem.category ?? "Wardrobe item"}
                 />
               </div>
