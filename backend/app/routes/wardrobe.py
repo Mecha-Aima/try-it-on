@@ -1,10 +1,7 @@
 import logging
-import os
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
-import aiofiles
 import psycopg2.extras
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile, status
 
@@ -13,6 +10,7 @@ from app.ai.stubs import segmentation_service
 from app.config import settings
 from app.db.neon import get_connection
 from app.db.vector import upsert_item
+from app import storage
 from app.dependencies import CurrentUser
 from app.models.schemas import (
     GarmentCategory,
@@ -31,15 +29,13 @@ router = APIRouter(prefix="/wardrobe", tags=["wardrobe"])
 _ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
 
 
-def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, image_bytes: bytes) -> None:
+def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_url: str, image_bytes: bytes) -> None:
     """Background task to run segmentation, store embeddings, and update item status in NeonDB/ChromaDB."""
     try:
         results = call_with_retry(segmentation_service.segment_and_embed, image_bytes)
         if not results:
             _mark_item_failed(item_id, user_id)
             return
-
-        upload_dir = Path(image_path).parent
 
         for idx, first in enumerate(results):
             raw_tags = first["tags"]
@@ -49,18 +45,18 @@ def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, 
 
             if idx == 0:
                 current_item_id = str(item_id)
-                current_path = image_path
-                # Write garment crop over main image path if crop is provided
+                # Re-upload cropped garment over the original key if crop is provided
                 if first.get("crop"):
-                    with open(current_path, "wb") as f:
-                        f.write(first["crop"])
+                    orig_key = f"{user_id}/{item_id}.jpg"
+                    current_url = storage.upload_file(orig_key, first["crop"], "image/jpeg")
+                else:
+                    current_url = image_url
             else:
                 child_id = uuid.uuid4()
                 current_item_id = str(child_id)
-                current_path = str(upload_dir / f"{child_id}.png")
-                if first.get("crop"):
-                    with open(current_path, "wb") as f:
-                        f.write(first["crop"])
+                crop_bytes = first.get("crop") or image_bytes
+                child_key = f"{user_id}/{child_id}.png"
+                current_url = storage.upload_file(child_key, crop_bytes, "image/png")
 
             # Store embedding in ChromaDB
             upsert_item(
@@ -89,7 +85,7 @@ def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, 
                                 [t.value for t in occasion_tags],
                                 color,
                                 current_item_id,
-                                current_path,
+                                current_url,
                                 str(item_id),
                                 user_id,
                             ),
@@ -104,7 +100,7 @@ def _process_wardrobe_upload(item_id: uuid.UUID, user_id: str, image_path: str, 
                             (
                                 current_item_id,
                                 user_id,
-                                current_path,
+                                current_url,
                                 ProcessingStatus.ready.value,
                                 category.value if category else None,
                                 [t.value for t in occasion_tags],
@@ -141,25 +137,22 @@ async def upload_item(
     user: CurrentUser,
     background_tasks: BackgroundTasks,
 ) -> WardrobeUploadResponse:
-    """Accept an image upload and enqueue asynchronous segmentation + embedding background task."""
+    """Accept an image upload, store it in Neon Object Storage, and enqueue background processing."""
     if file.content_type not in _ALLOWED_CONTENT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": {"code": "INVALID_FILE_TYPE", "message": "Only JPEG and PNG images are accepted"}},
         )
 
-    # Persist raw uploaded image
-    upload_dir = Path(settings.upload_dir) / user.id
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
     item_id = uuid.uuid4()
     ext = "jpg" if file.content_type == "image/jpeg" else "png"
-    filename = f"{item_id}.{ext}"
-    image_path = str(upload_dir / filename)
+    content_type = file.content_type or "image/jpeg"
 
     image_bytes = await file.read()
-    async with aiofiles.open(image_path, "wb") as f:
-        await f.write(image_bytes)
+
+    # Upload raw image to Neon Object Storage (or local fallback)
+    key = f"{user.id}/{item_id}.{ext}"
+    image_url = storage.upload_file(key, image_bytes, content_type)
 
     now = datetime.now(timezone.utc)
     # Insert record into NeonDB with status 'processing'
@@ -174,7 +167,7 @@ async def upload_item(
                 (
                     str(item_id),
                     user.id,
-                    image_path,
+                    image_url,
                     ProcessingStatus.processing.value,
                     None,
                     [],
@@ -185,13 +178,13 @@ async def upload_item(
             )
 
     # Dispatch background processing task
-    background_tasks.add_task(_process_wardrobe_upload, item_id, user.id, image_path, image_bytes)
+    background_tasks.add_task(_process_wardrobe_upload, item_id, user.id, image_url, image_bytes)
 
     return WardrobeUploadResponse(
         item=WardrobeItemOut(
             id=item_id,
             user_id=user.id,
-            image_path=image_path,
+            image_path=image_url,
             status=ProcessingStatus.processing,
             category=None,
             occasion_tags=[],
@@ -216,11 +209,11 @@ def list_items(
 
     if category is not None:
         conditions.append("category = %s")
-        params.append(category.value)
+        params.append(category.value if hasattr(category, "value") else str(category))
 
     if occasion is not None:
         conditions.append("%s = ANY(occasion_tags)")
-        params.append(occasion.value)
+        params.append(occasion.value if hasattr(occasion, "value") else str(occasion))
 
     where = " AND ".join(conditions)
 
@@ -320,11 +313,11 @@ def update_item(item_id: uuid.UUID, payload: WardrobeItemUpdateRequest, user: Cu
 
 @router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(item_id: uuid.UUID, user: CurrentUser) -> None:
-    """Delete a wardrobe item and its embedding."""
+    """Delete a wardrobe item, its embedding, and its stored image."""
     with get_connection() as conn:
-        with conn.cursor() as cur:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
-                "DELETE FROM wardrobe_items WHERE id = %s AND user_id = %s RETURNING id",
+                "DELETE FROM wardrobe_items WHERE id = %s AND user_id = %s RETURNING id, image_path",
                 (str(item_id), user.id),
             )
             deleted = cur.fetchone()
@@ -338,6 +331,18 @@ def delete_item(item_id: uuid.UUID, user: CurrentUser) -> None:
         vector_delete(user_id=user.id, item_id=str(item_id))
     except Exception:
         pass  # Vector store deletion is non-critical
+
+    # Best-effort S3 object cleanup (key pattern: user_id/item_id.ext)
+    try:
+        image_path = deleted.get("image_path", "")
+        if image_path and not image_path.startswith("/"):
+            # Extract key from the full URL: everything after bucket name
+            bucket = f"/{settings.neon_storage_bucket}/"
+            if bucket in image_path:
+                key = image_path.split(bucket, 1)[1]
+                storage.delete_file(key)
+    except Exception:
+        pass  # Image cleanup is non-critical
 
 
 def _row_to_item(row: dict) -> WardrobeItemOut:

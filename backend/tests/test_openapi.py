@@ -33,12 +33,18 @@ def test_openapi_yaml_has_required_paths():
         "/wardrobe/upload",
         "/wardrobe/items",
         "/wardrobe/items/{item_id}",
+        "/chat/threads",
+        "/chat/threads/{thread_id}",
+        "/chat/upload-attachment",
         "/chat/message",
         "/chat/anchor",
         "/avatar/upload",
         "/avatar",
         "/visualize",
         "/visualize/{job_id}",
+        "/saved-looks",
+        "/saved-looks/{saved_look_id}",
+        "/users/me/preferences",
     }
     missing = required_paths - paths
     assert not missing, f"Missing paths in openapi.yaml: {missing}"
@@ -91,10 +97,16 @@ def test_fastapi_openapi_json_has_required_paths():
         "/wardrobe/upload",
         "/wardrobe/items",
         "/wardrobe/items/{item_id}",
+        "/chat/threads",
+        "/chat/threads/{thread_id}",
+        "/chat/upload-attachment",
         "/chat/message",
         "/chat/anchor",
         "/visualize",
         "/visualize/{job_id}",
+        "/saved-looks",
+        "/saved-looks/{saved_look_id}",
+        "/users/me/preferences",
     }
     missing = required_paths - paths
     assert not missing, f"FastAPI schema missing paths: {missing}"

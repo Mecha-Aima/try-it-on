@@ -1,0 +1,36 @@
+{
+  "assets": {
+    "2d024962": {
+      "id": "2d024962",
+      "type": "image",
+      "src": "../../../../../tmp/test_avatar.png",
+      "duration_s": null,
+      "resolution": null,
+      "provider": "nano-banana-2",
+      "generation": {
+        "prompt": "Full body photo of a young woman standing straight, arms slightly away from body, plain white studio background, wearing simple grey fitted t-shirt and black leggings, neutral pose, front facing, photorealistic, even lighting",
+        "model": "nano-banana-2",
+        "n": 1,
+        "google_search_grounding": false
+      },
+      "created_at": "2026-08-06T05:26:09Z",
+      "tags": null
+    },
+    "10ae28bb": {
+      "id": "10ae28bb",
+      "type": "image",
+      "src": "../../../../../tmp/test_garment.png",
+      "duration_s": null,
+      "resolution": null,
+      "provider": "nano-banana-2",
+      "generation": {
+        "prompt": "Product photo of a red long-sleeve blouse laid flat on white background, e-commerce style, no model, no mannequin",
+        "model": "nano-banana-2",
+        "n": 1,
+        "google_search_grounding": false
+      },
+      "created_at": "2026-08-06T05:26:17Z",
+      "tags": null
+    }
+  }
+}

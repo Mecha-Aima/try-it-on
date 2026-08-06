@@ -127,8 +127,24 @@ class WardrobeItemUpdateRequest(BaseModel):
 # ── Chat / Recommendation ──────────────────────────────────────────────────────
 
 
+class ChatThreadOut(BaseModel):
+    id: uuid.UUID
+    user_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    snippet: Optional[str] = None
+
+
+class ChatThreadListResponse(BaseModel):
+    threads: list[ChatThreadOut]
+
+
 class ChatMessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
+    thread_id: Optional[uuid.UUID] = None
+    anchor_item_id: Optional[uuid.UUID] = None
+    attachment_image_path: Optional[str] = Field(default=None, max_length=500)
 
 
 class OutfitItem(BaseModel):
@@ -142,10 +158,30 @@ class OutfitRecommendation(BaseModel):
     items: list[OutfitItem] = Field(min_length=1, max_length=4)
 
 
+class ChatMessageOut(BaseModel):
+    id: uuid.UUID
+    thread_id: uuid.UUID
+    role: str
+    content: str
+    attachment_image_path: Optional[str] = None
+    outfit: Optional[OutfitRecommendation] = None
+    created_at: datetime
+
+
+class ChatThreadDetailResponse(BaseModel):
+    thread: ChatThreadOut
+    messages: list[ChatMessageOut]
+
+
+class ChatAttachmentResponse(BaseModel):
+    attachment_image_path: str
+
+
 class ChatMessageResponse(BaseModel):
+    thread_id: uuid.UUID
     message_id: uuid.UUID
     role: str = "assistant"
-    outfit: Optional[OutfitRecommendation] = None  # None in the no-match case (Phase 2 contract amendment)
+    outfit: Optional[OutfitRecommendation] = None  # None in no-match or chat-only case
     text: Optional[str] = None
 
 
@@ -188,3 +224,40 @@ class VisualizeResponse(BaseModel):
     status: JobStatus
     result_image_path: Optional[str] = None
     error_message: Optional[str] = None
+
+
+# ── Saved Looks ───────────────────────────────────────────────────────────────
+
+
+class SavedLookCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    outfit_item_ids: list[uuid.UUID] = Field(min_length=1, max_length=4)
+
+
+class SavedLookOut(BaseModel):
+    id: uuid.UUID
+    user_id: str
+    name: str
+    cover_image_path: Optional[str] = None
+    created_at: datetime
+    items: list[WardrobeItemOut]
+
+
+class SavedLookListResponse(BaseModel):
+    saved_looks: list[SavedLookOut]
+
+
+# ── User Preferences ──────────────────────────────────────────────────────────
+
+
+class UserPreferencesOut(BaseModel):
+    style_archetypes: list[str] = Field(default_factory=list)
+    favorite_colors: list[str] = Field(default_factory=list)
+    preferred_occasions: list[str] = Field(default_factory=list)
+    updated_at: Optional[datetime] = None
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    style_archetypes: list[str] = Field(default_factory=list, max_length=20)
+    favorite_colors: list[str] = Field(default_factory=list, max_length=30)
+    preferred_occasions: list[str] = Field(default_factory=list, max_length=20)

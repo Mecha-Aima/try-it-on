@@ -65,7 +65,13 @@ class OutfitCandidate(TypedDict):
 
 
 class EnhancedPrompt(TypedDict):
-    """VLM-enriched representation of a user's styling request."""
+    """VLM-enriched representation of a user's styling request and chatbot agent response."""
+
+    action: str
+    """Agent decision: chat (casual/Q&A) | recommend_outfit | anchor_match."""
+
+    reply_text: str
+    """Natural-language agent response or conversational commentary."""
 
     search_query: str
     """Rewritten search query optimised for FashionCLIP text embedding."""
@@ -130,17 +136,24 @@ class OutfitSelectorService(Protocol):
 
 @runtime_checkable
 class PromptEnhancerService(Protocol):
-    """Rewrites a user's natural-language prompt into a structured search query."""
+    """Rewrites a user's natural-language prompt into a structured search query and agent decision."""
 
-    def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        """Parse *user_text* and produce a structured prompt for vector search.
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        """Parse *user_text* and optional session *history* to decide agent action and search parameters.
 
         Args:
-            user_text: Raw user message (e.g. "help me dress for work").
+            user_text: Raw user message.
+            history: Optional list of previous chat messages [{"role": "user"|"assistant", "content": "..."}].
+            attached_image_description: Optional description of an attached image.
 
         Returns:
-            An EnhancedPrompt with a FashionCLIP-optimised search query,
-            intent classification, and any extracted occasion/style constraints.
+            An EnhancedPrompt with action ('chat'|'recommend_outfit'|'anchor_match'),
+            reply_text, search_query, intent classification, and constraints.
         """
         ...
 
@@ -152,14 +165,14 @@ class TryOnService(Protocol):
     def generate_tryon(
         self,
         avatar_image: bytes,
-        outfit_images: list[bytes],
+        outfit_images: list[bytes | tuple[bytes, str]],
     ) -> bytes:
         """Composite *outfit_images* onto *avatar_image* via CatVTON.
 
         Args:
             avatar_image: JPEG/PNG bytes of the user's full-body photo.
-            outfit_images: List of JPEG/PNG bytes for each outfit garment
-                (1–4 items, ordered top → bottom → shoes → accessory).
+            outfit_images: List of garment items, where each item is image bytes
+                or a tuple of (image_bytes, category_string).
 
         Returns:
             JPEG/PNG bytes of the generated try-on image.

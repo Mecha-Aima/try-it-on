@@ -73,7 +73,12 @@ def list_avatars(user: CurrentUser) -> AvatarListResponse:
     with get_connection() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
-                "SELECT id, user_id, image_path, label, is_default, created_at FROM avatars WHERE user_id = %s ORDER BY created_at DESC",
+                """
+                SELECT id, user_id, image_path, label, is_default, created_at
+                FROM avatars
+                WHERE user_id = %s
+                ORDER BY is_default DESC, created_at DESC
+                """,
                 (user.id,),
             )
             rows = cur.fetchall()

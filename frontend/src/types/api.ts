@@ -81,8 +81,24 @@ export interface WardrobeListResponse {
 
 // ── Chat / Recommendation ─────────────────────────────────────────────────────
 
+export interface ChatThreadOut {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  snippet: string | null;
+}
+
+export interface ChatThreadListResponse {
+  threads: ChatThreadOut[];
+}
+
 export interface ChatMessageRequest {
   message: string;
+  thread_id?: string | null;
+  anchor_item_id?: string | null;
+  attachment_image_path?: string | null;
 }
 
 export interface OutfitItem {
@@ -96,10 +112,30 @@ export interface OutfitRecommendation {
   items: OutfitItem[];
 }
 
+export interface ChatMessageOut {
+  id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  attachment_image_path: string | null;
+  outfit: OutfitRecommendation | null;
+  created_at: string;
+}
+
+export interface ChatThreadDetailResponse {
+  thread: ChatThreadOut;
+  messages: ChatMessageOut[];
+}
+
+export interface ChatAttachmentResponse {
+  attachment_image_path: string;
+}
+
 export interface ChatMessageResponse {
+  thread_id: string;
   message_id: string;
   role: "assistant";
-  /** Null in the no-match case — `text` then carries the explanation. */
+  /** Null in no-match or chat-only case — `text` then carries the response. */
   outfit: OutfitRecommendation | null;
   text: string | null;
 }
@@ -141,4 +177,39 @@ export interface VisualizeResponse {
   status: JobStatus;
   result_image_path: string | null;
   error_message: string | null;
+}
+
+// ── Saved Looks ──────────────────────────────────────────────────────────────
+
+export interface SavedLookCreateRequest {
+  name: string;
+  outfit_item_ids: string[];
+}
+
+export interface SavedLookOut {
+  id: string;
+  user_id: string;
+  name: string;
+  cover_image_path: string | null;
+  created_at: string;
+  items: WardrobeItemOut[];
+}
+
+export interface SavedLookListResponse {
+  saved_looks: SavedLookOut[];
+}
+
+// ── User Preferences ─────────────────────────────────────────────────────────
+
+export interface UserPreferencesOut {
+  style_archetypes: string[];
+  favorite_colors: string[];
+  preferred_occasions: string[];
+  updated_at: string | null;
+}
+
+export interface UserPreferencesUpdateRequest {
+  style_archetypes: string[];
+  favorite_colors: string[];
+  preferred_occasions: string[];
 }

@@ -10,6 +10,10 @@ type CategoryFilter = GarmentCategory | null | "all";
 const ALL_CATEGORIES: GarmentCategory[] = ["top", "bottom", "dress", "shoes", "accessory"];
 const ALL_OCCASIONS: OccasionTag[] = ["work", "casual", "formal", "party", "sport"];
 
+function imageVersion(item: WardrobeItemOut): string {
+  return `${item.status}-${item.embedding_id ?? item.id}`;
+}
+
 interface EditDraft {
   id: string;
   name: string;
@@ -44,22 +48,39 @@ export default function Wardrobe() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setLoadError(null);
     try {
       const res = await listWardrobeItems();
       setItems(res.items);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Failed to load wardrobe");
+      if (showLoading) {
+        setLoadError(error instanceof Error ? error.message : "Failed to load wardrobe");
+      }
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
+    void refresh(true);
   }, [refresh]);
+
+  const hasProcessingItems = useMemo(
+    () => items.some((item) => item.status === "processing"),
+    [items],
+  );
+
+  useEffect(() => {
+    if (!hasProcessingItems) return;
+
+    const intervalId = setInterval(() => {
+      void refresh(false);
+    }, 3000);
+
+    return () => clearInterval(intervalId);
+  }, [hasProcessingItems, refresh]);
 
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
 
@@ -197,7 +218,7 @@ export default function Wardrobe() {
             <section>
               <div className="wardrobe-detail-image">
                 <img
-                  src={wardrobeImageUrl(selectedItem.image_path)}
+                  src={wardrobeImageUrl(selectedItem.image_path, imageVersion(selectedItem))}
                   alt={selectedItem.name ?? selectedItem.category ?? "Wardrobe item"}
                 />
               </div>

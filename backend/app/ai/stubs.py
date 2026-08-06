@@ -179,8 +179,13 @@ class StubPromptEnhancerService:
         "sport": "athletic sportswear activewear functional outfit",
     }
 
-    def enhance_prompt(self, user_text: str) -> EnhancedPrompt:
-        """Classify intent and extract occasion constraints from *user_text*."""
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        """Classify intent and extract occasion constraints from *user_text* and optional context."""
         lower = user_text.lower()
 
         # Detect occasion from keywords
@@ -194,8 +199,14 @@ class StubPromptEnhancerService:
         is_anchor = any(
             phrase in lower
             for phrase in ("match this", "goes with", "pair with", "complement")
-        )
+        ) or bool(attached_image_description)
 
+        # Detect casual chat / fashion Q&A intent
+        is_casual_chat = any(
+            lower.startswith(p) for p in ("hi", "hello", "hey", "what is", "why", "tell me about", "tips for")
+        ) and not detected_occasion and not is_anchor
+
+        action = "chat" if is_casual_chat else ("anchor_match" if is_anchor else "recommend_outfit")
         intent = "anchor_match" if is_anchor else "full_outfit"
         occasion_list = [detected_occasion] if detected_occasion else ["casual"]
         search_query = self._OCCASION_QUERIES.get(
@@ -203,7 +214,15 @@ class StubPromptEnhancerService:
             f"stylish outfit for {user_text}",
         )
 
+        reply_text = (
+            "Fashion is all about self-expression! Let me know if you'd like an outfit recommendation from your wardrobe."
+            if action == "chat"
+            else f"I've selected some pieces from your wardrobe for {occasion_list[0]} style."
+        )
+
         return EnhancedPrompt(
+            action=action,
+            reply_text=reply_text,
             search_query=search_query,
             intent=intent,
             constraints={"occasions": occasion_list},
@@ -219,7 +238,7 @@ class StubTryOnService:
     def generate_tryon(
         self,
         avatar_image: bytes,
-        outfit_images: list[bytes],
+        outfit_images: list[bytes | tuple[bytes, str]],
     ) -> bytes:
         """Return a minimal valid PNG as the stub try-on result.
 
@@ -229,14 +248,37 @@ class StubTryOnService:
         return _STUB_PNG
 
 
-from app.ai.segmentation import RealSegmentationService
-
 # ── Module-level singleton instances (import these in orchestration code) ────────
 # Phase 2 DI swaps: real selector + VLM prompt enhancer replace the stubs.
 # Imported lazily here to avoid a circular import (vlm.py uses the stub as fallback).
 
-segmentation_service: SegmentationService = RealSegmentationService()
-tryon_service: TryOnService = StubTryOnService()
+
+class _LazySegmentationService:
+    _service: SegmentationService | None = None
+
+    def _get_service(self) -> SegmentationService:
+        if self._service is None:
+            from app.ai.segmentation import RealSegmentationService
+
+            self._service = RealSegmentationService()
+        return self._service
+
+    def segment_and_embed(self, image_bytes: bytes) -> list[SegmentAndEmbedResult]:
+        return self._get_service().segment_and_embed(image_bytes)
+
+
+class _LazyTryOnService:
+    _service: TryOnService | None = None
+
+    def _get_service(self) -> TryOnService:
+        if self._service is None:
+            from app.ai.tryon import RealTryOnService
+
+            self._service = RealTryOnService()
+        return self._service
+
+    def generate_tryon(self, avatar_image: bytes, outfit_images: list[bytes | tuple[bytes, str]]) -> bytes:
+        return self._get_service().generate_tryon(avatar_image, outfit_images)
 
 
 def _build_outfit_selector() -> OutfitSelectorService:
@@ -251,5 +293,38 @@ def _build_prompt_enhancer() -> PromptEnhancerService:
     return RealPromptEnhancerService()
 
 
-outfit_selector_service: OutfitSelectorService = _build_outfit_selector()
-prompt_enhancer_service: PromptEnhancerService = _build_prompt_enhancer()
+class _LazyOutfitSelectorService:
+    _service: OutfitSelectorService | None = None
+
+    def _get_service(self) -> OutfitSelectorService:
+        if self._service is None:
+            self._service = _build_outfit_selector()
+        return self._service
+
+    def select_outfit(self, candidates: list[OutfitCandidate], query_embedding: list[float]) -> list[OutfitCandidate]:
+        return self._get_service().select_outfit(candidates, query_embedding)
+
+
+class _LazyPromptEnhancerService:
+    _service: PromptEnhancerService | None = None
+
+    def _get_service(self) -> PromptEnhancerService:
+        if self._service is None:
+            self._service = _build_prompt_enhancer()
+        return self._service
+
+    def enhance_prompt(
+        self,
+        user_text: str,
+        history: list[dict[str, str]] | None = None,
+        attached_image_description: str | None = None,
+    ) -> EnhancedPrompt:
+        return self._get_service().enhance_prompt(
+            user_text, history=history, attached_image_description=attached_image_description
+        )
+
+
+segmentation_service: SegmentationService = _LazySegmentationService()
+tryon_service: TryOnService = _LazyTryOnService()
+outfit_selector_service: OutfitSelectorService = _LazyOutfitSelectorService()
+prompt_enhancer_service: PromptEnhancerService = _LazyPromptEnhancerService()

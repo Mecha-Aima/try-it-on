@@ -20,7 +20,9 @@ chromadb>=1.0.0,<2.0.0
 python-multipart==0.0.12
 aiofiles==24.1.0
 pillow>=10.0.0
+boto3>=1.35.0  # Neon Object Storage (S3-compatible)
 huggingface_hub>=0.20.0
+gradio_client==1.13.3
 
 # Local Marqo-FashionSigLIP embedding model (Developer 3's swap from FashionCLIP)
 # — served via open_clip, the model's own documented local-inference path.
