@@ -184,6 +184,7 @@ class StubPromptEnhancerService:
         user_text: str,
         history: list[dict[str, str]] | None = None,
         attached_image_description: str | None = None,
+        user_preferences: dict[str, list[str]] | None = None,
     ) -> EnhancedPrompt:
         """Classify intent and extract occasion constraints from *user_text* and optional context."""
         lower = user_text.lower()
@@ -318,9 +319,13 @@ class _LazyPromptEnhancerService:
         user_text: str,
         history: list[dict[str, str]] | None = None,
         attached_image_description: str | None = None,
+        user_preferences: dict[str, list[str]] | None = None,
     ) -> EnhancedPrompt:
         return self._get_service().enhance_prompt(
-            user_text, history=history, attached_image_description=attached_image_description
+            user_text,
+            history=history,
+            attached_image_description=attached_image_description,
+            user_preferences=user_preferences,
         )
 
 

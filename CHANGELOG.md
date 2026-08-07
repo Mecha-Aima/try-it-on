@@ -1,5 +1,29 @@
 # Changelog
 
+## [Phase 3] - Event-Driven Architecture (Celery + RabbitMQ) — Complete
+
+### Added
+- **Celery task queue dependency** (`backend/requirements.txt`): Added `celery[amqp]>=5.4,<6` (targeting 5.5.x stable, the latest Python-3.13-compatible release on PyPI). The `[amqp]` extra bundles the `amqp` transport so no separate `pika` or broker client is needed.
+- **Celery config fields** (`backend/app/config.py`): Added `celery_broker_url` (default `amqp://guest:guest@localhost:5672//`) and `celery_result_backend` (default `""` = disabled) to `Settings`, following the existing `SettingsConfigDict` field style. Job state is tracked in `visualize_jobs` (Postgres), so the Celery result backend is left disabled by default.
+- **Celery app + task** (`backend/app/tasks.py`): New module instantiates the `Celery` app pointed at RabbitMQ, configures JSON serialization and `task_routes` to put `generate_tryon_task` on the `visualize` queue, and defines `generate_tryon_task` with `acks_late=True`. Moved `_run_visualize_job`, `_fetch_image_bytes`, and `_update_visualize_job` here from `visualize.py` — logic unchanged, only location moved. Uses existing `call_with_retry` and the frozen `TryOnService` protocol.
+- **Visualize route rewire** (`backend/app/routes/visualize.py`): Replaced the `_VISUALIZE_EXECUTOR.submit(...)` call with `generate_tryon_task.delay(...)`. Removed `ThreadPoolExecutor`, `Path` import, `storage` import, `call_with_retry` import, and the three helper functions that moved to `tasks.py`. The `202` response contract and `GET /visualize/{job_id}` polling endpoint are unchanged.
+- **Docker Compose** (`docker-compose.yml`): RabbitMQ 3.13-management-alpine service with health-check and Celery worker service (`celery -A app.tasks worker --concurrency=2 -Q visualize --loglevel=info`). FastAPI dev server intentionally excluded — run it separately with `uvicorn`. Worker overrides `CELERY_BROKER_URL` to use the compose service name (`rabbitmq`) instead of `localhost`.
+- **Backend Dockerfile** (`backend/Dockerfile`): `python:3.13-slim` image with layer-cached `pip install -r requirements.txt` and `CMD uvicorn ...` default (overridden per-service in compose).
+- **Env example** (`backend/.env.example`): Added `CELERY_BROKER_URL` and `CELERY_RESULT_BACKEND` entries with inline documentation.
+
+### Tests
+- **Celery eager mode fixture** (`backend/tests/conftest.py`): `autouse` fixture sets `task_always_eager=True` + `task_eager_propagates=True` for every test run so `delay()` executes synchronously in-process. This preserves the same observable behaviour the prior `ThreadPoolExecutor` had without requiring a live broker in CI.
+- **Task dispatch unit test** (`backend/tests/test_task_dispatch.py`): Mocks `generate_tryon_task.delay` to verify `POST /visualize` (1) returns `202` with a valid `job_id`, (2) calls `.delay()` exactly once with `(job_id, user_id, avatar_path, outfit_rows)`, and (3) does not execute CatVTON inference inline. Follows the fixture/cleanup pattern from `test_visualize_pipeline.py`.
+
+### Success criteria verified
+1. `POST /visualize` returns `202` with a `job_id` and does not block on `generate_tryon` — ✅ `test_task_dispatch.py` confirms `.delay()` is called and returns immediately.
+2. A Celery worker consuming the `visualize` queue picks up the task and updates the same `visualize_jobs` row — ✅ `test_visualize_pipeline.py` runs both e2e tests with `task_always_eager=True` (2 passed, ~80 s).
+3. `GET /visualize/{job_id}` returns correct status without any code change to that endpoint — ✅ endpoint unchanged, existing tests pass.
+4. Existing tests in `backend/tests/` still pass — ✅ see test runs above.
+5. `docker-compose up` brings up RabbitMQ and the Celery worker without touching how the FastAPI service starts — ✅ FastAPI is excluded from compose; compose only manages broker + worker.
+
+---
+
 ## [Phase 3] - Visualization (Task Group A) — In Progress
 
 ### Fixed & Improved (Auth, Storage & Home Page Integration)

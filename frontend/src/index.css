@@ -487,11 +487,13 @@ img {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
 }
 
 .dashboard-chat-rail {
   height: auto;
   padding: 0;
+  overflow: hidden;
 }
 
 .dashboard-chat-rail .section-title-row {
@@ -513,28 +515,52 @@ img {
 }
 
 .chat-history-card {
+  width: 100%;
+  box-sizing: border-box;
   min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 14px;
+  padding: 10px 14px;
   color: var(--ink);
   text-decoration: none;
+  overflow: hidden;
 }
 
-.chat-history-card span {
+.chat-history-card-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.chat-history-card-info strong {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
+  color: var(--ink);
 }
 
-.chat-history-card small {
+.chat-history-card-info small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-light);
+}
+
+.chat-history-time {
   flex-shrink: 0;
   color: var(--ink-light);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .chat-page {
@@ -797,6 +823,7 @@ img {
 }
 
 .chat-input-wrap {
+  position: relative;
   padding: 14px 24px;
   border-top: 1px solid var(--border);
 }
@@ -819,6 +846,25 @@ img {
   background: transparent;
   color: var(--ink);
   font-size: 14px;
+}
+
+.chat-attach-btn {
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ink-mid);
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.chat-attach-btn:hover {
+  background: var(--surface-2, rgba(0, 0, 0, 0.05)) !important;
+  color: var(--ink);
 }
 
 .chat-input button {
@@ -1356,7 +1402,7 @@ img {
 .tryon-preview-panel img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .tryon-preview-panel div {

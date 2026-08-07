@@ -121,6 +121,24 @@ def test_parse_vlm_output_no_json_raises():
         _parse_vlm_output("I cannot help with that.", "hello")
 
 
+def test_format_user_preferences():
+    from app.ai.vlm import _format_user_preferences
+
+    assert _format_user_preferences(None) == ""
+    assert _format_user_preferences({}) == ""
+
+    prefs = {
+        "style_archetypes": ["Minimalist", "Streetwear"],
+        "favorite_colors": ["Black", "Navy"],
+        "preferred_occasions": ["Work"],
+    }
+    formatted = _format_user_preferences(prefs)
+    assert "[User Profile & Style Preferences]" in formatted
+    assert "Style Archetypes: Minimalist, Streetwear" in formatted
+    assert "Favorite Colors: Black, Navy" in formatted
+    assert "Preferred Occasions: Work" in formatted
+
+
 # ── Live service tests: real VLM endpoint + real text encoder ──────────────────
 
 

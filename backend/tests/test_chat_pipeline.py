@@ -316,3 +316,20 @@ def test_no_match_returns_null_outfit_with_text():
                 "DELETE FROM chat_messages WHERE user_id = %s", (EMPTY_USER.id,)
             )
         conn.commit()
+
+
+def test_upload_chat_attachment_e2e():
+    """Verify uploading an image attachment via POST /chat/upload-attachment."""
+    app.dependency_overrides[get_current_user] = _override_user(TEST_USER)
+    try:
+        from app.ai.stubs import _STUB_PNG
+        response = client.post(
+            "/chat/upload-attachment",
+            files={"file": ("test_shirt.png", _STUB_PNG, "image/png")},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert "attachment_image_path" in data
+        assert data["attachment_image_path"].startswith(f"/uploads/chat_attachments/{TEST_USER.id}/")
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)

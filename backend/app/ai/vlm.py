@@ -25,11 +25,13 @@ _VALID_OCCASIONS = {"work", "casual", "formal", "party", "sport"}
 _VALID_INTENTS = {"full_outfit", "anchor_match"}
 
 _SYSTEM_PROMPT = """You are the AI Fashion Stylist Agent for a personal wardrobe application.
-Analyze the user's message, recent chat history, and any attached image details.
+Analyze the user's message, recent chat history, any attached image details, and user profile preferences.
 Decide the appropriate action:
 1. "recommend_outfit": The user is asking for outfit suggestions, styling ideas for an occasion, what to wear, or how to dress (e.g., "help me dress for work", "suggest a party outfit", "what should I wear"). Rewrite their request into a search query over their closet.
 2. "anchor_match": The user wants items from their closet that pair with a specific item or attached image.
 3. "chat": The user is asking general fashion knowledge questions without wanting outfit recommendations from their closet (e.g. "what colors match green?", "is linen good for summer?", "hi"). Provide a direct answer in `reply_text`.
+
+If user style preferences (style archetypes, favorite colors, preferred occasions) are provided in context, naturally tailor your conversational advice, search query terms, and styling tone to align with those preferences.
 
 Respond with a single JSON object and nothing else:
 {
@@ -40,6 +42,22 @@ Respond with a single JSON object and nothing else:
   "constraints": {"occasions": ["work|casual|formal|party|sport"]}
 }
 Pick at most 2 occasions."""
+
+
+def _format_user_preferences(prefs: dict[str, list[str]] | None) -> str:
+    """Format user style preferences into concise key-value pairs for system prompt context."""
+    if not prefs:
+        return ""
+    lines: list[str] = []
+    if prefs.get("style_archetypes"):
+        lines.append(f"Style Archetypes: {', '.join(prefs['style_archetypes'])}")
+    if prefs.get("favorite_colors"):
+        lines.append(f"Favorite Colors: {', '.join(prefs['favorite_colors'])}")
+    if prefs.get("preferred_occasions"):
+        lines.append(f"Preferred Occasions: {', '.join(prefs['preferred_occasions'])}")
+    if not lines:
+        return ""
+    return "[User Profile & Style Preferences]\n" + "\n".join(lines)
 
 
 class RealPromptEnhancerService(PromptEnhancerService):
@@ -80,8 +98,9 @@ class RealPromptEnhancerService(PromptEnhancerService):
         user_text: str,
         history: list[dict[str, str]] | None = None,
         attached_image_description: str | None = None,
+        user_preferences: dict[str, list[str]] | None = None,
     ) -> EnhancedPrompt:
-        """Enhance *user_text* with history via OpenRouter or HF hosted VLM; fall back to stub on failure.
+        """Enhance *user_text* with history and style preferences via OpenRouter or HF hosted VLM.
 
         Returns:
             EnhancedPrompt with action, reply_text, search_query, intent, and occasion constraints.
@@ -91,7 +110,12 @@ class RealPromptEnhancerService(PromptEnhancerService):
             if attached_image_description:
                 full_prompt = f"{user_text}\n[Attached item/image info: {attached_image_description}]"
 
-            formatted_messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+            system_prompt = _SYSTEM_PROMPT
+            pref_context = _format_user_preferences(user_preferences)
+            if pref_context:
+                system_prompt += f"\n\n{pref_context}"
+
+            formatted_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
             if history:
                 for msg in history[-10:]:
                     role = msg.get("role", "user")
@@ -122,7 +146,10 @@ class RealPromptEnhancerService(PromptEnhancerService):
 
                 self._fallback = StubPromptEnhancerService()
             fallback_result = self._fallback.enhance_prompt(
-                user_text, history=history, attached_image_description=attached_image_description
+                user_text,
+                history=history,
+                attached_image_description=attached_image_description,
+                user_preferences=user_preferences,
             )
             logger.info("Stub fallback enhanced prompt: %s", fallback_result)
             return fallback_result

@@ -143,13 +143,15 @@ class PromptEnhancerService(Protocol):
         user_text: str,
         history: list[dict[str, str]] | None = None,
         attached_image_description: str | None = None,
+        user_preferences: dict[str, list[str]] | None = None,
     ) -> EnhancedPrompt:
-        """Parse *user_text* and optional session *history* to decide agent action and search parameters.
+        """Parse *user_text*, session *history*, and *user_preferences* to decide agent action and search parameters.
 
         Args:
             user_text: Raw user message.
             history: Optional list of previous chat messages [{"role": "user"|"assistant", "content": "..."}].
             attached_image_description: Optional description of an attached image.
+            user_preferences: Optional style preferences e.g. {"style_archetypes": [...], "favorite_colors": [...], "preferred_occasions": [...]}.
 
         Returns:
             An EnhancedPrompt with action ('chat'|'recommend_outfit'|'anchor_match'),

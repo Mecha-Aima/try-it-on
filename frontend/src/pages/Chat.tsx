@@ -186,6 +186,7 @@ export default function Chat() {
       setAttachedImagePath(null);
     } finally {
       setAttachmentUploading(false);
+      if (e.target) e.target.value = "";
     }
   };
 
@@ -196,11 +197,20 @@ export default function Chat() {
   };
 
   const handleSend = async () => {
-    const text = input.trim();
-    if (!text || sending || attachmentUploading) return;
-
+    let text = input.trim();
     const currentAnchor = anchorItem;
     const currentAttachmentPath = attachedImagePath;
+
+    if (!text) {
+      if (currentAnchor) {
+        text = "What goes well with this wardrobe item?";
+      } else if (currentAttachmentPath || attachedImageFile) {
+        text = "What goes well with this uploaded item?";
+      } else {
+        return;
+      }
+    }
+    if (sending || attachmentUploading) return;
 
     setMessages((current) => [
       ...current,
@@ -476,42 +486,52 @@ export default function Chat() {
 
           {/* Attachment options popover */}
           {attachMenuOpen ? (
-            <div
-              className="soft-panel"
-              style={{
-                position: "absolute",
-                bottom: "70px",
-                left: "1rem",
-                zIndex: 100,
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.25rem",
-                padding: "0.5rem",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                background: "var(--surface-1, #ffffff)",
-                borderRadius: "10px",
-              }}
-            >
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ textAlign: "left", fontSize: "0.85rem", padding: "0.4rem 0.75rem" }}
-                onClick={openPicker}
-              >
-                👕 Pick from Wardrobe
-              </button>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ textAlign: "left", fontSize: "0.85rem", padding: "0.4rem 0.75rem" }}
-                onClick={() => {
-                  setAttachMenuOpen(false);
-                  fileInputRef.current?.click();
+            <>
+              <div
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  zIndex: 99,
+                }}
+                onClick={() => setAttachMenuOpen(false)}
+              />
+              <div
+                className="soft-panel"
+                style={{
+                  position: "absolute",
+                  bottom: "70px",
+                  left: "1rem",
+                  zIndex: 100,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.25rem",
+                  padding: "0.5rem",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+                  background: "var(--surface-1, #ffffff)",
+                  borderRadius: "10px",
                 }}
               >
-                📷 Upload New Photo
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ textAlign: "left", fontSize: "0.85rem", padding: "0.4rem 0.75rem" }}
+                  onClick={openPicker}
+                >
+                  👕 Pick from Wardrobe
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ textAlign: "left", fontSize: "0.85rem", padding: "0.4rem 0.75rem" }}
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  📷 Upload New Photo
+                </button>
+              </div>
+            </>
           ) : null}
 
           {/* Wardrobe item picker modal */}
@@ -553,11 +573,12 @@ export default function Chat() {
           <div className="chat-input">
             <button
               type="button"
+              className="chat-attach-btn"
               onClick={() => setAttachMenuOpen((prev) => !prev)}
               aria-label="Attach wardrobe item or upload photo"
               title="Attach item or photo"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21.44 11.05 12.35 20.14a6 6 0 0 1-8.49-8.49l9.09-9.09a4 4 0 0 1 5.66 5.66l-9.09 9.09a2 2 0 0 1-2.83-2.83l8.49-8.48" />
               </svg>
             </button>
@@ -576,7 +597,12 @@ export default function Chat() {
                 if (event.key === "Enter") handleSend();
               }}
             />
-            <button type="button" disabled={!input.trim() || sending || attachmentUploading} onClick={handleSend} aria-label="Send message">
+            <button
+              type="button"
+              disabled={(!input.trim() && !anchorItem && !attachedImagePath && !attachedImageFile) || sending || attachmentUploading}
+              onClick={handleSend}
+              aria-label="Send message"
+            >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m22 2-7 20-4-9-9-4 20-7Z" />
                 <path d="M22 2 11 13" />

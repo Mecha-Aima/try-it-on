@@ -168,9 +168,65 @@ export default function Visualize() {
       const seededRouteItems = preselectedIds.filter((id) => readyWardrobeItems.some((item) => item.id === id));
       if (seededRouteItems.length > 0) return seededRouteItems.slice(0, 4);
 
+      try {
+        const raw = localStorage.getItem("tryon_last_job");
+        if (raw) {
+          const parsed = JSON.parse(raw) as { outfitItemIds?: string[] };
+          if (Array.isArray(parsed.outfitItemIds) && parsed.outfitItemIds.length > 0) {
+            const validSaved = parsed.outfitItemIds.filter((id) =>
+              readyWardrobeItems.some((item) => item.id === id)
+            );
+            if (validSaved.length > 0) return validSaved;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+
       return readyWardrobeItems.slice(0, 3).map((item) => item.id);
     });
   }, [preselectedIds, readyWardrobeItems]);
+
+  useEffect(() => {
+    let active = true;
+
+    const restoreLastJob = async () => {
+      try {
+        const raw = localStorage.getItem("tryon_last_job");
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { jobId?: string; avatarId?: string };
+        if (!parsed.jobId) return;
+
+        setJobId(parsed.jobId);
+        if (parsed.avatarId && avatars.some((a) => a.id === parsed.avatarId)) {
+          setSelectedAvatarId(parsed.avatarId);
+        }
+
+        const data = await getVisualizeJob(parsed.jobId);
+        if (!active) return;
+
+        setJobStatus(data.status);
+        setResultImagePath(data.result_image_path);
+        setGenerateError(data.error_message);
+
+        if (data.status === "processing") {
+          setGenerateBusy(true);
+          await pollVisualizeJob(parsed.jobId);
+          if (active) setGenerateBusy(false);
+        }
+      } catch {
+        // ignore load errors
+      }
+    };
+
+    if (!wardrobeLoading && avatars.length > 0) {
+      void restoreLastJob();
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [wardrobeLoading, avatars]);
 
   const outfitItems = useMemo(
     () =>
@@ -202,6 +258,11 @@ export default function Visualize() {
     setGenerateError(null);
     setShareState("idle");
     setSaveLookDone(false);
+    try {
+      localStorage.removeItem("tryon_last_job");
+    } catch {
+      // ignore
+    }
   };
 
   const openAvatarUpload = () => {
@@ -359,6 +420,18 @@ export default function Visualize() {
       });
       setJobId(submitted.job_id);
       setJobStatus(submitted.status);
+      try {
+        localStorage.setItem(
+          "tryon_last_job",
+          JSON.stringify({
+            jobId: submitted.job_id,
+            outfitItemIds: selectedOutfitIds,
+            avatarId: selectedAvatarId,
+          })
+        );
+      } catch {
+        // ignore
+      }
       await pollVisualizeJob(submitted.job_id);
     } catch (error) {
       setGenerateError(error instanceof Error ? error.message : "Failed to start visualization.");

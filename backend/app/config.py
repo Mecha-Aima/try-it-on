@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     catvton_seed: int = 42
     catvton_timeout_seconds: int = 180
 
+    # Celery — task queue (RabbitMQ broker + optional Postgres result backend)
+    celery_broker_url: str = "amqp://guest:guest@localhost:5672//"
+    # Set to a SQLAlchemy URL (e.g. db+postgresql://...) to enable Celery result storage.
+    # Leave empty to disable — job state is tracked in visualize_jobs instead.
+    celery_result_backend: str = ""
+
 
 settings = Settings()
 

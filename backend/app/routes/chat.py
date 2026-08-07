@@ -197,7 +197,8 @@ def delete_thread(thread_id: uuid.UUID, user: CurrentUser) -> Response:
 def upload_chat_attachment(user: CurrentUser, file: UploadFile = File(...)) -> ChatAttachmentResponse:
     """Upload an external clothing image to attach to a chat prompt."""
     content_type = file.content_type or ""
-    if not (content_type.startswith("image/") or file.filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))):
+    filename_str = (file.filename or "").lower()
+    if not (content_type.startswith("image/") or filename_str.endswith((".jpg", ".jpeg", ".png", ".webp"))):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": {"code": "INVALID_IMAGE_TYPE", "message": "Uploaded file must be a JPEG, PNG, or WEBP image."}},
@@ -284,12 +285,14 @@ def send_message(body: ChatMessageRequest, user: CurrentUser) -> ChatMessageResp
             except Exception as exc:
                 logger.warning("Segmentation/embedding of attached image failed: %s", exc)
 
-    # Step 1: VLM Agent prompt enhancement & routing
+    # Step 1: VLM Agent prompt enhancement & routing with user preferences
+    user_prefs = _get_user_preferences(user.id)
     enhanced = call_with_retry(
         prompt_enhancer_service.enhance_prompt,
         body.message,
         history=history,
         attached_image_description=attached_desc,
+        user_preferences=user_prefs,
     )
 
     action = enhanced.get("action", "recommend_outfit")
@@ -587,3 +590,34 @@ def _outfit_title(occasion: str, intent: str) -> str:
         "sport": "Active Sport Outfit",
     }
     return titles.get(occasion, f"Curated Outfit for {occasion.title()}")
+
+
+def _get_user_preferences(user_id: str) -> dict[str, list[str]] | None:
+    """Fetch user style preferences from user_preferences table for VLM context."""
+    try:
+        with get_connection() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT style_archetypes, favorite_colors, preferred_occasions
+                    FROM user_preferences
+                    WHERE user_id = %s
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone()
+
+        if not row:
+            return None
+
+        prefs = {
+            "style_archetypes": row["style_archetypes"] or [],
+            "favorite_colors": row["favorite_colors"] or [],
+            "preferred_occasions": row["preferred_occasions"] or [],
+        }
+        if any(prefs.values()):
+            return prefs
+        return None
+    except Exception as exc:
+        logger.warning("Failed to fetch user preferences for chat context: %s", exc)
+        return None

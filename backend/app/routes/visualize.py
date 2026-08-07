@@ -2,27 +2,22 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import TypedDict
 
 import aiofiles
 import psycopg2.extras
 from fastapi import APIRouter, HTTPException, status
 
-from app import storage
-from app.ai.resilience import call_with_retry
-from app.ai.stubs import tryon_service
 from app.config import settings
 from app.db.neon import get_connection
 from app.dependencies import CurrentUser
 from app.models.schemas import JobStatus, VisualizeRequest, VisualizeResponse
+from app.tasks import generate_tryon_task
 
 
 router = APIRouter(prefix="/visualize", tags=["visualize"])
-_VISUALIZE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="visualize-job")
 _CATEGORY_ORDER = {
     "dress": 0,
     "top": 1,
@@ -59,12 +54,11 @@ async def submit_tryon(body: VisualizeRequest, user: CurrentUser) -> VisualizeRe
                 (str(job_id), user.id, JobStatus.processing.value, now, now),
             )
 
-    _VISUALIZE_EXECUTOR.submit(
-        _run_visualize_job,
-        job_id=str(job_id),
-        user_id=user.id,
-        avatar_path=avatar_row["image_path"],
-        outfit_rows=outfit_rows,
+    generate_tryon_task.delay(
+        str(job_id),
+        user.id,
+        avatar_row["image_path"],
+        list(outfit_rows),
     )
 
     return VisualizeResponse(
@@ -175,66 +169,3 @@ def _select_outfit_rows(
         for item_id in item_ids
     ]
     return sorted(rows, key=lambda row: (_CATEGORY_ORDER.get(row["category"] or "", 99), item_ids.index(row["id"])))
-
-
-def _fetch_image_bytes(path_or_url: str) -> bytes:
-    """Fetch raw image bytes from an S3/HTTP URL or local filesystem path."""
-    if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
-        import requests
-        resp = requests.get(path_or_url, timeout=15)
-        resp.raise_for_status()
-        return resp.content
-    return Path(path_or_url).read_bytes()
-
-
-def _run_visualize_job(*, job_id: str, user_id: str, avatar_path: str, outfit_rows: list[_OutfitRow]) -> None:
-    try:
-        avatar_bytes = _fetch_image_bytes(avatar_path)
-        outfit_items = [(_fetch_image_bytes(row["image_path"]), row["category"] or "top") for row in outfit_rows]
-        result_bytes = call_with_retry(
-            tryon_service.generate_tryon,
-            avatar_bytes,
-            outfit_items,
-            max_retries=2,
-            initial_delay=1.0,
-        )
-
-        key = f"{user_id}/results_{job_id}.png"
-        public_url = storage.upload_file(key, result_bytes, "image/png")
-
-        _update_visualize_job(
-            job_id=job_id,
-            status=JobStatus.complete.value,
-            result_image_path=public_url,
-            error_message=None,
-        )
-    except Exception as exc:
-        _update_visualize_job(
-            job_id=job_id,
-            status=JobStatus.failed.value,
-            result_image_path=None,
-            error_message=str(exc),
-        )
-
-
-
-def _update_visualize_job(
-    *,
-    job_id: str,
-    status: str,
-    result_image_path: str | None,
-    error_message: str | None,
-) -> None:
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE visualize_jobs
-                SET status = %s,
-                    result_image_path = %s,
-                    error_message = %s,
-                    updated_at = %s
-                WHERE id = %s
-                """,
-                (status, result_image_path, error_message, datetime.now(timezone.utc), job_id),
-            )

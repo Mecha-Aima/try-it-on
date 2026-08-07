@@ -234,9 +234,11 @@ export default function Home() {
               <div className="chat-history-list">
                 {chatThreads.slice(0, 5).map((thread) => (
                   <Link className="soft-panel chat-history-card" key={thread.id} to={`/chat?thread_id=${thread.id}`}>
-                    <span style={{ fontWeight: 600 }}>{thread.title}</span>
-                    {thread.snippet ? <small style={{ display: "block", color: "var(--text-muted)", fontSize: "0.75rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{thread.snippet}</small> : null}
-                    <small style={{ fontSize: "0.7rem", opacity: 0.8 }}>{formatRelativeTime(thread.updated_at)}</small>
+                    <div className="chat-history-card-info">
+                      <strong>{thread.title}</strong>
+                      {thread.snippet ? <small>{thread.snippet}</small> : null}
+                    </div>
+                    <span className="chat-history-time">{formatRelativeTime(thread.updated_at)}</span>
                   </Link>
                 ))}
               </div>
