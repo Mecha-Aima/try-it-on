@@ -77,6 +77,17 @@ The project follows a **Contract-First API Strategy**. An OpenAPI specification 
 | **Dev 3: AI Pipeline & Intelligence** | Segmentation wrapper, FashionCLIP embedding, auto-tagging extraction, category-aware selector rules, and VLM query enhancement logic. | Exposes `segment_and_embed`, `select_outfit`, and `enhance_prompt` internal interfaces. |
 ---
 
+## Self-hosting CatVTON on Modal
+
+By default the backend calls the public CatVTON Space, which runs on Hugging Face's shared daily GPU quota. `deploy/catvton_modal.py` runs the same mask-based CatVTON pipeline on a Modal L4 GPU instead. It scales to zero, so it bills only while a try-on runs, and `max_containers=1` caps it at one GPU.
+
+1. `pip install modal && modal setup`
+2. `modal deploy deploy/catvton_modal.py` (the first build compiles detectron2 and bakes the weights into the image, so it takes a while)
+3. In the Modal dashboard, create a proxy auth token so only your backend can call the endpoint.
+4. In `backend/.env`, set `CATVTON_MODAL_URL` to the endpoint URL that `modal deploy` prints, and `MODAL_PROXY_KEY` / `MODAL_PROXY_SECRET` to the token.
+
+Leave `CATVTON_MODAL_URL` empty to go back to the public Space. CatVTON's weights are licensed CC BY-NC-SA 4.0, so this is for non-commercial use.
+
 ## Documentation
 
 Detailed specifications and architectural decisions are documented in the `docs/` directory:

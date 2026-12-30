@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     catvton_guidance_scale: float = 2.5
     catvton_seed: int = 42
     catvton_timeout_seconds: int = 180
+    # Modal endpoint (deploy/catvton_modal.py); when set it replaces the public Space
+    catvton_modal_url: str = ""
+    modal_proxy_key: str = ""
+    modal_proxy_secret: str = ""
 
     # Celery — task queue (RabbitMQ broker + optional Postgres result backend)
     celery_broker_url: str = "amqp://guest:guest@localhost:5672//"
