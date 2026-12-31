@@ -20,7 +20,7 @@ Many people own extensive wardrobes but struggle with daily decision fatigue. Ex
 - **Conversational Stylist (Occasion & Anchor Matching)**: Natural language prompt enhancement retrieves, mixes, and matches complementary items (tops, bottoms, dresses, shoes, accessories) from your own closet.
 - **Virtual Try-On (CatVTON Integration)**: Instant garment-on-person compositing using CatVTON without requiring pose estimation or manual human parsing preprocessing.
 - **Mobile-First Experience**: Responsive React application designed for fast, seamless phone-based closet management and chat styling.
-- **Zero Paid API Dependencies**: Built ground-up on open-source Hugging Face hosted inference endpoints.
+- **No Paid Model APIs Required**: Built on open-source models from Hugging Face, with an optional self-hosted try-on endpoint on Modal.
 
 ---
 
@@ -66,20 +66,47 @@ FastAPI Backend (Orchestration Layer)
 
 ---
 
-## 👥 Team Structure & Division of Labor (3 Developers)
+## Running locally
 
-The project follows a **Contract-First API Strategy**. An OpenAPI specification and internal AI interface signatures (`segment_and_embed`, `select_outfit`, `enhance_prompt`, `generate_tryon`) are frozen prior to implementation, enabling unblocked parallel development:
+You need Python 3.13, Node 20.19+, a [Neon](https://neon.tech) Postgres database with Neon Auth enabled, and Docker for the task queue.
 
-| Developer | Responsibility Scope | Core Deliverables |
-|---|---|---|
-| **Dev 1: Backend & Orchestration** | FastAPI application, NeonDB schema, vector database integration, external AI service orchestration, async retry/resilience wrappers. | Implements OpenAPI contract, builds mock AI stubs, owns vector search & backend pipeline security/resilience. |
-| **Dev 2: Frontend & Virtualization** | React mobile-first user interface, bottom-tab navigation, wardrobe upload/grid, chat UI, avatar management, and CatVTON try-on integration. | Builds UI components against OpenAPI schema, owns avatar picker and `generate_tryon` service wrapper. |
-| **Dev 3: AI Pipeline & Intelligence** | Segmentation wrapper, FashionCLIP embedding, auto-tagging extraction, category-aware selector rules, and VLM query enhancement logic. | Exposes `segment_and_embed`, `select_outfit`, and `enhance_prompt` internal interfaces. |
----
+```bash
+# Backend
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # fill in DATABASE_URL, NEON_AUTH_JWKS_URL, CHROMA_PATH, UPLOAD_DIR
+for f in app/db/migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
+uvicorn app.main:app --reload # http://localhost:8000/docs
+
+# Task queue (RabbitMQ + Celery worker for try-on jobs), from the repo root
+docker compose up
+
+# Frontend
+cd frontend
+npm install
+cp .env.example .env          # VITE_NEON_AUTH_URL, VITE_API_BASE_URL=http://localhost:8000
+npm run dev
+```
+
+Try-on jobs run on the Celery worker. Without a Modal endpoint they go to the public CatVTON Space; when its daily GPU quota is used up, the backend falls back to a simple composite so the flow still completes.
+
+Backend tests: `cd backend && python -m pytest tests/ -q`. `test_real_integration.py` runs against a real Neon database and ChromaDB, so it needs your `.env`.
+
+## Self-hosting CatVTON on Modal
+
+By default the backend calls the public CatVTON Space, which runs on Hugging Face's shared daily GPU quota. `deploy/catvton_modal.py` runs the same mask-based CatVTON pipeline on a Modal L4 GPU instead. It scales to zero, so it bills only while a try-on runs, and `max_containers=1` caps it at one GPU.
+
+1. `pip install modal && modal setup`
+2. `modal deploy deploy/catvton_modal.py` (the first build compiles detectron2 and bakes the weights into the image, so it takes a while)
+3. Create a proxy auth token so only your backend can call the endpoint: `modal workspace proxy-tokens create --name tryiton` or Settings → Proxy Auth Tokens in the dashboard. Requests send it as `Modal-Key` / `Modal-Secret` headers. Then, in the dashboard, set the token's access for the `main` environment to **Accepted**; calls are rejected until you do.
+4. In `backend/.env`, set `CATVTON_MODAL_URL` to the endpoint URL that `modal deploy` prints, and `MODAL_PROXY_KEY` / `MODAL_PROXY_SECRET` to the token.
+
+Leave `CATVTON_MODAL_URL` empty to go back to the public Space. CatVTON's weights are licensed CC BY-NC-SA 4.0, so this is for non-commercial use.
 
 ## Documentation
 
 Detailed specifications and architectural decisions are documented in the `docs/` directory:
 
-- 📄 [Project Context Document](file:///Users/aimenmalik/development/Projects/try-it-on/docs/context-doc.md): Problem statement, user research, competitive analysis, SWOT, and detailed user flows.
-- 📄 [Developer Specification](file:///Users/aimenmalik/development/Projects/try-it-on/docs/dev-spec.md): CatVTON rationale, model benchmarks, 3-developer contract specification, system architecture, and phased implementation plan.
+- 📄 [Project Context Document](docs/context-doc.md): Problem statement, user research, competitive analysis, SWOT, and detailed user flows.
+- 📄 [Developer Specification](docs/dev-spec.md): CatVTON rationale, model benchmarks, 3-developer contract specification, system architecture, and phased implementation plan.

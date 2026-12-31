@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import tempfile
 from pathlib import Path
@@ -25,7 +26,7 @@ _CATEGORY_TO_CLOTH_TYPE: dict[str, str] = {
 
 
 class RealTryOnService(TryOnService):
-    """Call the public CatVTON Space through the Gradio Python client.
+    """Call CatVTON on Modal when CATVTON_MODAL_URL is set, otherwise the public Space via Gradio.
 
     Sends garment images with explicit `cloth_type` ('upper', 'lower', 'overall') to trigger
     CatVTON's internal AutoMasker. Multi-item outfits are applied sequentially. Unsupported
@@ -85,6 +86,8 @@ class RealTryOnService(TryOnService):
         garment_image: bytes,
         cloth_type: str = "upper",
     ) -> bytes:
+        if settings.catvton_modal_url:
+            return self._modal_tryon(person_image, garment_image, cloth_type)
         try:
             client = self._get_client()
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as person_file, tempfile.NamedTemporaryFile(
@@ -135,6 +138,25 @@ class RealTryOnService(TryOnService):
             import logging
             logging.getLogger(__name__).warning("CatVTON Space call failed: %s", exc)
             raise RuntimeError(f"CatVTON try-on generation failed: {exc}") from exc
+
+    def _modal_tryon(self, person_image: bytes, garment_image: bytes, cloth_type: str) -> bytes:
+        """Run one garment through the self-hosted CatVTON endpoint on Modal."""
+        response = requests.post(
+            settings.catvton_modal_url,
+            json={
+                "person": base64.b64encode(person_image).decode(),
+                "garment": base64.b64encode(garment_image).decode(),
+                "cloth_type": cloth_type,
+                "steps": settings.catvton_num_inference_steps,
+                "guidance": settings.catvton_guidance_scale,
+                "seed": settings.catvton_seed,
+            },
+            headers={"Modal-Key": settings.modal_proxy_key, "Modal-Secret": settings.modal_proxy_secret},
+            timeout=settings.catvton_timeout_seconds,
+        )
+        if not response.ok:
+            raise RuntimeError(f"CatVTON Modal endpoint returned {response.status_code}: {response.text[:200]}")
+        return response.content
 
     def _get_client(self) -> Any:
         if self._client is None:

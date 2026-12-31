@@ -13,8 +13,7 @@ model choices) and `docs/dev-spec.md` (CatVTON vs IDM-VTON decision, 3-developer
 phased plan). Read those before making architecture-level changes — model/stack decisions there are
 already settled; don't re-derive them.
 
-**Status**: Phase 0 (scaffolding) is complete. Auth, DB schema, OpenAPI contract, and AI-interface
-stubs exist; AI routes currently call **stub implementations**, not real models (see below).
+**Status**: Phases 0 to 3 are done. Segmentation, FashionCLIP tagging, the chat stylist and CatVTON try-on run on real models; try-on jobs go through a Celery worker. `app/ai/stubs.py` remains for tests. See `CHANGELOG.md`.
 
 ## Repo Layout
 
@@ -47,8 +46,7 @@ npm run dev       # Vite dev server
 npm run build     # tsc -b && vite build
 npm run lint       # oxlint
 ```
-- Env vars in `frontend/.env` (copy from `frontend/.env.example`): `VITE_STACK_PROJECT_ID`,
-  `VITE_STACK_PUBLISHABLE_CLIENT_KEY`, `VITE_API_BASE_URL`.
+- Env vars in `frontend/.env` (copy from `frontend/.env.example`): `VITE_NEON_AUTH_URL`, `VITE_API_BASE_URL`.
 
 ## Critical Gotchas
 
