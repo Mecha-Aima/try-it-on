@@ -33,9 +33,18 @@ image = (
         "accelerate==1.1.1", "huggingface_hub==0.26.2", "opencv-python-headless", "scikit-image", "scipy",
         "fvcore", "cloudpickle", "omegaconf", "pycocotools", "av", "peft", "pillow", "fastapi[standard]",
     )
-    .env({"FORCE_CUDA": "1", "TORCH_CUDA_ARCH_LIST": "8.6;8.9"})  # build CUDA ops without a GPU
+    .env({
+        "FORCE_CUDA": "1",  # build detectron2's CUDA ops without a GPU
+        "TORCH_CUDA_ARCH_LIST": "8.6;8.9",
+        # add_python's interpreter was built with clang; link with the image's gcc instead
+        "CC": "gcc",
+        "CXX": "g++",
+        "LDSHARED": "gcc -pthread -shared",
+        "LDCXXSHARED": "g++ -pthread -shared",
+    })
     .run_commands(
         f"GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 {SPACE} /catvton",
+        "ln -sf /usr/bin/gcc /usr/local/bin/clang && ln -sf /usr/bin/g++ /usr/local/bin/clang++",
         "pip install --upgrade pip 'setuptools<81' wheel ninja",
         f"pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git@{DETECTRON2}'",
     )
