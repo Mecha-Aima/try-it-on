@@ -13,6 +13,7 @@ SPACE = "https://huggingface.co/spaces/zhengchong/CatVTON"
 BASE = "booksforcharlie/stable-diffusion-inpainting"
 VAE = "stabilityai/sd-vae-ft-mse"
 ATTN = "zhengchong/CatVTON"
+DETECTRON2 = "8b61e102e7708427e039ecd9691bf159f4d34e5d"
 
 
 def download_weights() -> None:
@@ -32,10 +33,11 @@ image = (
         "accelerate==1.1.1", "huggingface_hub==0.26.2", "opencv-python-headless", "scikit-image", "scipy",
         "fvcore", "cloudpickle", "omegaconf", "pycocotools", "av", "peft", "pillow", "fastapi[standard]",
     )
+    .env({"FORCE_CUDA": "1", "TORCH_CUDA_ARCH_LIST": "8.6;8.9"})  # build CUDA ops without a GPU
     .run_commands(
         f"GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 {SPACE} /catvton",
-        "TORCH_CUDA_ARCH_LIST='8.6;8.9' pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git'",
-        gpu="L4",
+        "pip install --upgrade pip 'setuptools<81' wheel ninja",
+        f"pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git@{DETECTRON2}'",
     )
     .run_function(download_weights)
 )
